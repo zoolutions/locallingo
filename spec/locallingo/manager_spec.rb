@@ -667,4 +667,212 @@ RSpec.describe Locallingo::Manager do
       end
     end
   end
+
+  describe "#sync_state! pruning" do
+    let(:locales) do
+      { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } }
+    end
+
+    def seed(root)
+      write_state(root, "greeting.en.json", "greeting.hi" => { "source_hash" => "1" },
+                                            "greeting.old" => { "source_hash" => "2" })
+      write_state(root, "greeting.de.json",
+                  "greeting.gone" => { "source_hash" => "dead0000", "target_hash" => "cafecafe", "manual" => true },
+                  "greeting.hi" => { "source_hash" => "stale000", "target_hash" => "beefbeef", "manual" => true })
+    end
+
+    it "returns the pruned keys per locale with the synced state" do
+      with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
+        seed(root)
+
+        result = described_class.new(config: config_for(root)).sync_state!
+
+        expect(result.pruned).to eq("en" => ["greeting.old"], "de" => ["greeting.gone"])
+        expect(result.state.transform_values(&:keys)).to eq("en" => ["greeting.hi"], "de" => ["greeting.hi"])
+        expect(read_state(root, "greeting.de.json").fetch("greeting.hi"))
+          .to include("target_hash" => "beefbeef", "manual" => true)
+      end
+    end
+
+    it "returns the same list on a dry run and writes nothing" do
+      with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
+        seed(root)
+        state_dir = File.join(root, ".i18n-state")
+        before = Dir.glob(File.join(state_dir, "*.json")).to_h { |f| [f, File.read(f)] }
+
+        result = described_class.new(config: config_for(root), dry_run: true).sync_state!
+
+        expect(result.pruned).to eq("en" => ["greeting.old"], "de" => ["greeting.gone"])
+        expect(result.state["de"].keys).to eq(["greeting.hi"])
+        expect(Dir.glob(File.join(state_dir, "*.json")).to_h { |f| [f, File.read(f)] }).to eq(before)
+      end
+    end
+
+    it "prunes nothing when state matches the files" do
+      with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
+        expect(described_class.new(config: config_for(root)).sync_state!.pruned).to eq("en" => [], "de" => [])
+      end
+    end
+  end
+
+  describe "#normalize_state!" do
+    let(:locales) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
+
+    def seed(root)
+      write_state(root, "greeting.en.json", "greeting.hi" => { "source_hash" => "1" },
+                                            "greeting.a" => { "source_hash" => "2" })
+      write_state(root, "greeting.de.json", "greeting.hi" => { "source_hash" => "3", "manual" => true })
+    end
+
+    it "rewrites the non-canonical files of every locale, source included, and keeps their content" do
+      with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
+        seed(root)
+        before = read_state(root, "greeting.en.json")
+
+        result = described_class.new(config: config_for(root)).normalize_state!
+
+        expect(result).to eq("en" => ["greeting.en.json"], "de" => [])
+        expect(read_state(root, "greeting.en.json")).to eq(before)
+        expect(read_state(root, "greeting.en.json").keys).to eq(%w[greeting.a greeting.hi])
+        expect(read_state(root, "greeting.de.json")).to eq("greeting.hi" => { "source_hash" => "3", "manual" => true })
+      end
+    end
+
+    it "lists the files without writing on a dry run" do
+      with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
+        seed(root)
+        raw = File.read(File.join(root, ".i18n-state", "greeting.en.json"))
+
+        expect(described_class.new(config: config_for(root), dry_run: true).normalize_state!)
+          .to eq("en" => ["greeting.en.json"], "de" => [])
+        expect(File.read(File.join(root, ".i18n-state", "greeting.en.json"))).to eq(raw)
+      end
+    end
+  end
+
+  describe "#validate with the state_format check" do
+    let(:locales) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
+
+    it "reports each non-canonical state file, source locale included, and nothing after normalize" do
+      with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
+        described_class.new(config: config_for(root)).sync_state!
+        File.write(File.join(root, ".i18n-state", "greeting.en.json"),
+                   JSON.generate(read_state(root, "greeting.en.json")))
+
+        violations = described_class.new(config: config_for(root)).validate
+
+        expect(violations).to eq([{ type: :state_format, locale: "en", key: "greeting.en.json",
+                                    suggestion: "State file is not in canonical form. Run: lingo normalize" }])
+
+        described_class.new(config: config_for(root)).normalize_state!
+        expect(described_class.new(config: config_for(root)).validate).to eq([])
+      end
+    end
+
+    it "is skipped when the validator is disabled" do
+      with_app(config: { "target_locales" => %w[de], "validators" => { "state_format" => false } }, locales:) do |root|
+        described_class.new(config: config_for(root)).sync_state!
+        File.write(File.join(root, ".i18n-state", "greeting.en.json"),
+                   JSON.generate(read_state(root, "greeting.en.json")))
+
+        expect(described_class.new(config: config_for(root)).validate.map do |v|
+          v[:type]
+        end).not_to include(:state_format)
+      end
+    end
+  end
+
+  describe "a key in two state files" do
+    it "fails the run naming both files instead of picking one" do
+      with_app(config: { "target_locales" => %w[de] },
+               locales: { "en" => { "greeting" => { "hi" => "Hello" } } }) do |root|
+        write_state(root, "greeting.de.json", "greeting.hi" => { "source_hash" => "1" })
+        write_state(root, "other.de.json", "greeting.hi" => { "source_hash" => "2" })
+
+        expect { described_class.new(config: config_for(root)).sync_state! }
+          .to raise_error(Locallingo::Error, /greeting\.hi.*greeting\.de\.json and other\.de\.json/)
+      end
+    end
+  end
+
+  describe "#translate! with a key in two state files of a later locale" do
+    it "raises before any provider call or write" do
+      with_app(config: { "target_locales" => %w[de fr], "after_translate" => [] },
+               locales: { "en" => { "greeting" => { "hi" => "Hello" } } }) do |root|
+        write_state(root, "greeting.fr.json", "greeting.hi" => { "source_hash" => "1" })
+        write_state(root, "other.fr.json", "greeting.hi" => { "source_hash" => "2" })
+        calls = []
+        stub_llm_chat do |payload:, **|
+          calls << payload
+          payload.transform_values { |v| "X:#{v}" }
+        end
+
+        expect { described_class.new(config: config_for(root), logger: Logger.new(nil)).translate! }
+          .to raise_error(Locallingo::Error, /greeting\.hi/)
+        expect(calls).to be_empty
+        expect(File).not_to exist(File.join(root, "config/locales/greeting.de.yml"))
+        expect(File).not_to exist(File.join(root, ".i18n-state/greeting.de.json"))
+      end
+    end
+  end
+
+  describe "#translate! moving a misplaced state key" do
+    it "logs the move and keeps the entry's manual flag" do
+      with_app(config: { "target_locales" => %w[de] },
+               locales: { "en" => { "greeting" => { "hi" => "Hello", "bye" => "Bye" } },
+                          "de" => { "greeting" => { "hi" => "Hallo" } } }) do |root|
+        entry = { "source_hash" => Locallingo::StateStore.hash("Hello"), "target_hash" => "cafecafe", "manual" => true }
+        write_state(root, "other.de.json", "greeting.hi" => entry)
+        stub_llm_chat { |payload:, **| payload.transform_values { |v| "DE:#{v}" } }
+        messages = []
+        logger = Logger.new(nil)
+        allow(logger).to receive(:info) { |message| messages << message }
+
+        described_class.new(config: config_for(root), logger:).translate!(locale: "de")
+
+        expect(read_state(root, "greeting.de.json").fetch("greeting.hi")).to eq(entry)
+        expect(File).not_to exist(File.join(root, ".i18n-state", "other.de.json"))
+        expect(messages).to include("  Moved state key greeting.hi from other.de.json to greeting.de.json")
+      end
+    end
+  end
+
+  describe "#translate! with glossary targets" do
+    let(:config) do
+      { "target_locales" => %w[de],
+        "glossary" => { "order line" => { "targets" => { "de" => "Bestellposition" } } } }
+    end
+    let(:locales) { { "en" => { "orders" => { "add" => "Add an order line", "title" => "Orders" } } } }
+
+    before { stub_const("Locallingo::BatchTranslator::BASE_SLEEP_DURATION", 0) }
+
+    it "does not write a value missing its target and reports it failed with the reason" do
+      with_app(config:, locales:) do |root|
+        stub_llm_chat do |payload:, **|
+          { "orders.add" => "Position hinzufügen", "orders.title" => "Bestellungen" }.slice(*payload.keys)
+        end
+        manager = described_class.new(config: config_for(root), logger: Logger.new(nil))
+
+        failed = manager.translate!(locale: "de")
+
+        de = YAML.load_file(File.join(root, "config/locales/orders.de.yml")).dig("de", "orders")
+        expect(failed).to eq("de" => ["orders.add"])
+        expect(de).to eq("title" => "Bestellungen")
+        expect(manager.rejections).to eq("de" => { "orders.add" => { "glossary" => ["order line"] } })
+        expect(read_state(root, "orders.de.json").keys).to eq(["orders.title"])
+      end
+    end
+
+    it "writes a value that uses the target" do
+      with_app(config:, locales:) do |root|
+        stub_llm_chat do |payload:, **|
+          { "orders.add" => "Bestellposition hinzufügen", "orders.title" => "Bestellungen" }.slice(*payload.keys)
+        end
+        manager = described_class.new(config: config_for(root), logger: Logger.new(nil))
+
+        expect(manager.translate!(locale: "de")).to eq("de" => [])
+        expect(manager.rejections).to eq("de" => {})
+      end
+    end
+  end
 end

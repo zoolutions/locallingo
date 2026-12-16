@@ -3,6 +3,8 @@
 require "yaml"
 require "erb"
 
+require_relative "glossary"
+
 module Locallingo
   # Loads and resolves `.locallingo.yml`.
   #
@@ -83,7 +85,9 @@ module Locallingo
 
     def context = data.fetch("context", "a business application")
     def placeholder_style = data.fetch("placeholder_style", "%<name>s, %<count>s")
-    def glossary = data.fetch("glossary", {}) || {}
+    # `term => hint` (a String) or `term => { "meaning" =>, "targets" => { locale => term } }`;
+    # raises Locallingo::Error on a malformed entry (see Glossary).
+    def glossary = Glossary.validate!(data.fetch("glossary", {}) || {})
 
     # Extra per-locale style text appended to the translation prompt. A value of
     # `{ "file" => path }` is read from disk (relative to base_path); a String is

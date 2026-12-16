@@ -51,12 +51,24 @@ class Views::Docs::Pages::PromptGlossary < DocsUI::Page
         `glossary` pins domain terms the model must not paraphrase — the exact
         words that carry meaning in your app. Each entry becomes a line in the
         prompt's terminology section.
+
+        A String value is a hint for the model. A mapping with `targets` names the
+        exact term to use per locale, and it is enforced: when a source text
+        contains the term (whole words, case-insensitive), its translation must
+        contain that locale's target (case-insensitive, anywhere in the value, so
+        inflected and compound forms pass). A value without it is re-requested,
+        then reported as failed and never written. Only the target for the locale
+        being translated goes into the prompt.
       MD
       DocsUI::Code(<<~'YAML', filename: ".locallingo.yml")
         defaults:
           glossary:
-            entity: "business/company account holder"
-            member: "user belonging to an entity"
+            entity: "business/company account holder"   # a hint only
+            "order line":
+              meaning: "one item on an order"
+              targets:
+                fr: "ligne de commande"
+                de: "Bestellposition"
       YAML
     end
   end

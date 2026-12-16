@@ -14,6 +14,7 @@ class Views::Docs::Pages::Commands < DocsUI::Page
     quality_cmds
     accept_edits
     sync
+    normalize
     hash_cmd
   end
 
@@ -103,6 +104,24 @@ class Views::Docs::Pages::Commands < DocsUI::Page
         one (hand-added translations), and prunes entries whose keys were
         removed. An existing `target_hash` and all `manual` flags are always
         preserved, so hand-edit protection never depends on when sync last ran.
+
+        It names every entry it prunes (`- de: billing.old_key`) and ends with
+        the count, in `--dry-run` too. A key found in two state files stops it
+        (and every other command that reads state) with an error naming both
+        files: keep one entry and rerun.
+      MD
+    end
+  end
+
+  def normalize
+    DocsUI::Section("normalize") do
+      md <<~'MD'
+        Rewrites every `.i18n-state/` file in canonical form without changing its
+        content: keys sorted, a key stored in another namespace's file moved to
+        its own. Other commands rewrite a state file only when its content
+        changes, so run this once after a hand edit or a merge, or when
+        `validate` reports `state_format`. `--dry-run` lists the files it would
+        rewrite or remove.
       MD
     end
   end

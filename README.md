@@ -72,8 +72,10 @@ defaults:
 
   context: "Cosmos, a business application"
   glossary:
-    entity: "business/company account holder"
-    member: "user belonging to an entity"
+    entity: "business/company account holder"   # a hint for the prompt
+    "order line":                                # a hint plus an enforced term per locale
+      meaning: "one item on an order"
+      targets: { de: "Bestellposition", sv: "orderrad" }
   language_guides:
     de: config/locales/.guides/de.md   # inline text or `file:` path
 
@@ -82,10 +84,11 @@ defaults:
     outdated: true
     duplicate_values: true    # flags non-AR keys duplicating an AR attribute value
     manual_edits: false       # protects hand-edited target values
+    state_format: true        # flags state files not in canonical form
 
   strict:
-    strict:     [missing, outdated]
-    strict_all: [missing, outdated, duplicate_value]
+    strict:     [missing, outdated, state_format]
+    strict_all: [missing, outdated, duplicate_value, state_format]
 
   after_translate:
     - "bundle exec i18n-tasks normalize -p"
@@ -98,6 +101,30 @@ packages: []
 ```
 
 With no `packages:`, the whole app uses `defaults` — the common case.
+
+### Glossary targets
+
+A glossary value is a hint the prompt shows the model, as before. A mapping
+with `targets` also names the exact term per locale, and enforces it: when a
+source text contains the term (whole words, case-insensitive), its translation
+must contain that locale's target (case-insensitive substring, so inflected and
+compound forms such as `Bestellpositionen` pass). A translation missing that
+target is re-requested in the omitted-key rounds, then reported as failed and not
+written: `lingo translate` prints `- de: orders.add (glossary: order line)`,
+and `Translator::Result#rejections` holds `{ "orders.add" => { "glossary" =>
+["order line"] } }`. Only the target for the locale being translated is put in
+the prompt. Interpolation placeholders (`%{account}`, and the `%<account>s`
+placeholders the source holds), HTML tags, Markdown link targets, URLs, email
+addresses and, in `Translator`, the `placeholders:` matches are left out of the
+match, so an enforced term and its targets must be plain text. In a translation
+a placeholder or a line-breaking or block tag (`<br>`, `<p>`) separates words,
+and a target may run across any other tag (`ligne<br>de com<wbr>mande` holds
+`ligne de commande`).
+Matching folds case and any Unicode space but does no Unicode normalization,
+so write targets in composed form (NFC). A malformed entry (unknown key,
+`targets` not a mapping, a blank or non-plain-text target, an enforced term
+holding markup) raises `Locallingo::Error` before any
+provider call.
 
 ## CLI
 
@@ -114,11 +141,22 @@ lingo fix-quality --locale en      # auto-fix fixable issues
 lingo accept-edits --locale de     # protect hand-edited translations (drifted keys only)
 lingo accept-edits --key a.b.c     # protect a specific key
 lingo accept-edits --all           # protect everything (initial adoption)
-lingo sync                         # refresh drift state (preserves manual flags)
+lingo sync                         # refresh drift state (preserves manual flags), naming every pruned entry
+lingo normalize                    # rewrite state files in canonical form (--dry-run lists them)
 lingo hash                         # source-translation fingerprint
 ```
 
 Add `--package engines/billing` to any command to scope it to a package.
+
+State files (`.i18n-state/<namespace>.<locale>.json`) are rewritten only when
+their parsed content changes, so a run never re-sorts a namespace it did not
+touch. `lingo normalize` puts them all in canonical form (sorted keys, each key
+in its own namespace's file), and the `state_format` validator (on, and in both
+strict tiers, by default) lists the files that are not. A key found in two state
+files stops every command that reads state with `Locallingo::Error` naming both files; a key in
+another namespace's file is moved to its own on the next save. `lingo sync`
+lists each entry it prunes (`- de: billing.old_key`) and ends with the count,
+in `--dry-run` too.
 
 The legacy flag forms (`lingo --translate`, `lingo --validate`, …) still work and
 print a one-line deprecation notice, so you can migrate CI and docs incrementally.
@@ -148,6 +186,8 @@ Locallingo recommends disabling Rails' `Rails/I18nLazyLookup` and
 ```ruby
 config = Locallingo.configuration(root_path: Dir.pwd)
 Locallingo::Manager.new(config:).validate           # => [violations]
+Locallingo::Manager.new(config:).sync_state!        # => SyncResult(state:, pruned: { locale => [keys] })
+Locallingo::Manager.new(config:).normalize_state!   # => { locale => [rewritten state files] }
 Locallingo::QualityChecker.new(config:).check(locale: "en")
 ```
 

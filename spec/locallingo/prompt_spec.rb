@@ -40,9 +40,8 @@ RSpec.describe Locallingo::Prompt do
       end
       locales = { "en" => { "greeting" => { "hi" => "Hello" } } }
 
-      with_app(locales:, config: { "after_translate" => [] }) do |root|
+      with_app(locales:, config: { "after_translate" => [], "translate" => { "pause" => 0 } }) do |root|
         manager = Locallingo::Manager.new(config: config_for(root), logger: Logger.new(nil))
-        allow(manager.send(:batch_translator)).to receive(:sleep)
         manager.translate!
 
         expect(prompts).to eq([described_class.translation(config: config_for(root), from: "en", to: "de")])
@@ -122,5 +121,32 @@ RSpec.describe Locallingo::Prompt do
 
   it "accepts the style as a String" do
     expect(described_class.translation(config:, from: "en", to: "de", style: "ui")).to eq(fixture("ui_prompt_de.txt"))
+  end
+
+  describe "glossary targets" do
+    let(:config) do
+      config_with("glossary" => {
+                    "Workspace" => "the tenant account",
+                    "order line" => { "meaning" => "one item on an order",
+                                      "targets" => { "fr" => "ligne de commande", "de" => "Bestellposition" } }
+                  })
+    end
+
+    it "renders the target of the locale being translated, and only that one" do
+      prompt = described_class.translation(config:, from: "en", to: "de")
+
+      expect(prompt).to include(
+        %(        - "Workspace" = the tenant account\n        - "order line" = one item on an order ) +
+        %((use exactly: "Bestellposition")\n)
+      )
+      expect(prompt).not_to include("ligne de commande")
+    end
+
+    it "renders the meaning alone for a locale without a target" do
+      prompt = described_class.translation(config:, from: "en", to: "sv")
+
+      expect(prompt).to include(%(- "order line" = one item on an order\n))
+      expect(prompt).not_to include("use exactly")
+    end
   end
 end

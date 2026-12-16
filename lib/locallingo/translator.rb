@@ -6,7 +6,7 @@ require_relative "configuration"
 require_relative "prompt"
 require_relative "providers/ruby_llm"
 require_relative "batch_translator"
-require_relative "placeholders"
+require_relative "acceptance"
 
 module Locallingo
   # The public, file-agnostic entry point: translates a plain `{ key => text }`
@@ -28,7 +28,8 @@ module Locallingo
   # With `placeholders:` (Regexps; default `translate.placeholders`), a value
   # whose tokens differ from its source's is re-requested in those rounds and,
   # if it still differs, reported in `failed` and `rejections` instead of
-  # returned.
+  # returned. A glossary entry with a target for the destination locale is
+  # enforced the same way (`rejections` reason `"glossary" => [terms]`).
   class Translator
     Result = Data.define(:translations, :failed, :rejections) do
       def initialize(translations:, failed:, rejections: {}) = super
@@ -49,13 +50,15 @@ module Locallingo
     # Raises MissingCredentialsError before any call when no key is available.
     def translate(texts, from:, to:, style: :ui, instructions: nil, placeholders: nil)
       patterns = placeholder_patterns(placeholders)
+      glossary = Glossary.new(config.glossary)
       @provider.ensure_credentials!
 
       source = stringify_keys(texts).reject { |_key, text| text.to_s.strip.empty? }
       return Result.new(translations: {}, failed: [], rejections: {}) if source.empty?
 
       prompt = Prompt.translation(config:, from:, to:, style:, instructions:, placeholders: patterns)
-      translated, failed, rejections = batch_translator(patterns).call(source, source.keys, instructions: prompt)
+      translated, failed, rejections = batch_translator(patterns, glossary, to).call(source, source.keys,
+                                                                                     instructions: prompt)
       Result.new(translations: translated.slice(*source.keys).except(*failed), failed:, rejections:)
     end
 
@@ -77,20 +80,14 @@ module Locallingo
       patterns
     end
 
-    # One per call: `accept` closes over that call's patterns.
-    def batch_translator(patterns)
+    # One per call: `accept` closes over that call's patterns and locale.
+    def batch_translator(patterns, glossary, locale)
       BatchTranslator.new(
         provider: @provider, model: @model, batch_size: config.batch_size,
         max_batch_chars: @max_batch_chars, pause: @pause,
         log: ->(message, level: :info) { @logger.public_send(level, message) },
-        accept: accept_for(patterns)
+        accept: Acceptance.build(patterns:, glossary:, locale:)
       )
-    end
-
-    def accept_for(patterns)
-      return nil if patterns.empty?
-
-      ->(_key, source_text, translated) { Placeholders.compare(source_text, translated, patterns) || true }
     end
   end
 end

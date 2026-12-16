@@ -30,6 +30,7 @@ class Views::Docs::Pages::Cli < DocsUI::Page
         lingo fix-quality --locale en   # auto-fix the fixable issues
         lingo accept-edits --locale de  # mark current translations as intentional
         lingo sync                      # rebuild drift state from current files
+        lingo normalize                 # rewrite state files in canonical form
         lingo hash                      # source-translation fingerprint
       BASH
       md <<~'MD'

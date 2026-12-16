@@ -21,7 +21,7 @@ module Locallingo
     # without booting Rails.
     SETUP_FILENAME = ".locallingo.rb"
 
-    # subcommand => the legacy flag it replaces
+    # subcommand => the legacy flag it replaces (nil: none)
     COMMANDS = {
       "status" => "--status",
       "translate" => "--translate",
@@ -30,7 +30,8 @@ module Locallingo
       "fix-quality" => "--fix-quality",
       "accept-edits" => "--accept-edits",
       "hash" => "--hash",
-      "sync" => "--sync-state"
+      "sync" => "--sync-state",
+      "normalize" => nil
     }.freeze
 
     # legacy flag => subcommand (for the deprecation path)
@@ -156,6 +157,7 @@ module Locallingo
       when "accept-edits" then cmd_accept_edits(config, options)
       when "hash" then cmd_hash(config, options)
       when "sync" then cmd_sync(config, options)
+      when "normalize" then cmd_normalize(config, options)
       else
         warn "Unknown command: #{command}\nRun `#{CLI_NAME} --help`."
         exit 1
@@ -176,22 +178,29 @@ module Locallingo
         puts "📝 Running post-translate hooks..."
         mgr.run_after_translate_hooks
       end
-      report_translated(failed, dry_run: options[:dry_run])
+      report_translated(failed, mgr.rejections, dry_run: options[:dry_run])
     end
 
     # Hooks have already run for the keys that were written; a failed key still
     # fails the run (outside --dry-run) so CI does not ship missing translations.
-    def report_translated(failed, dry_run:)
+    def report_translated(failed, rejections, dry_run:)
       count = failed.values.sum(&:size)
       if count.zero?
         puts "✅ Translation complete!"
       else
         puts "⚠️ Translation finished: #{count} #{count == 1 ? "key" : "keys"} failed " \
              "(re-run with -v for details)"
-        failed.each { |locale, keys| keys.each { |key| puts "  - #{locale}: #{key}" } }
+        failed.each do |locale, keys|
+          keys.each { |key| puts "  - #{locale}: #{key}#{glossary_note(rejections.dig(locale, key))}" }
+        end
       end
       puts "(dry run - no changes made)" if dry_run
       exit 1 if count.positive? && !dry_run
+    end
+
+    def glossary_note(reasons)
+      terms = reasons.is_a?(Hash) ? reasons["glossary"] : nil
+      terms ? " (glossary: #{terms.join(", ")})" : ""
     end
 
     def cmd_validate(config, options, reporter)
@@ -250,11 +259,32 @@ module Locallingo
     def cmd_sync(config, options)
       mgr = manager(config, options)
       puts(options[:dry_run] ? "🔍 Would sync state file..." : "🔄 Syncing state file with current translations...")
-      state = mgr.sync_state!
-      total = state.values.sum { |locale_state| locale_state.keys.size }
+      result = mgr.sync_state!
+      total = result.state.values.sum { |locale_state| locale_state.keys.size }
       puts "\nState directory: #{config.state_dir}"
-      state.each { |locale, locale_state| puts "  #{locale}: #{locale_state.keys.size} keys" }
+      result.state.each { |locale, locale_state| puts "  #{locale}: #{locale_state.keys.size} keys" }
       puts "Total tracked keys: #{total}"
+      puts "(dry run - no changes made)" if options[:dry_run]
+      report_pruned(result.pruned, dry_run: options[:dry_run])
+    end
+
+    def report_pruned(pruned, dry_run:)
+      count = pruned.values.sum(&:size)
+      pruned.each { |locale, keys| keys.each { |key| puts "  - #{locale}: #{key}" } }
+      puts "#{dry_run ? "Would prune" : "Pruned"} #{count} state #{count == 1 ? "entry" : "entries"}"
+    end
+
+    def cmd_normalize(config, options)
+      files = manager(config, options).normalize_state!
+      count = files.values.sum(&:size)
+      if count.zero?
+        puts "✅ State files are already canonical."
+        return
+      end
+
+      verb = options[:dry_run] ? "🔍 Would normalize" : "🧹 Normalized"
+      puts "#{verb} #{count} state #{count == 1 ? "file" : "files"}:"
+      files.each { |locale, names| names.each { |name| puts "  - #{locale}: #{name}" } }
       puts "(dry run - no changes made)" if options[:dry_run]
     end
 

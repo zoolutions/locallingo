@@ -56,7 +56,7 @@ class Views::Docs::Pages::ConfigurationReference < DocsUI::Page
         | --- | --- | --- |
         | `context` | `"a business application"` | One-phrase product/domain description |
         | `placeholder_style` | `"%<name>s, %<count>s"` | Interpolation syntax to preserve |
-        | `glossary` | `{}` | Domain terms the model must not paraphrase |
+        | `glossary` | `{}` | Domain terms the model must not paraphrase: `term: hint`, or `term: { meaning:, targets: { locale: term } }` to enforce a target per locale |
         | `language_guides` | `{}` | Per-locale guidance for the translation and AI quality prompts (inline text or `file:` path) |
       MD
     end
@@ -71,6 +71,7 @@ class Views::Docs::Pages::ConfigurationReference < DocsUI::Page
         | `validators.outdated` | `true` | Report keys whose source changed after translation |
         | `validators.duplicate_values` | `false` | Flag non-AR keys duplicating an `activerecord.attributes.*` value |
         | `validators.manual_edits` | `false` | Flag hand-edited target values so they aren't overwritten |
+        | `validators.state_format` | `true` | Flag state files not in canonical form (fix: `lingo normalize`) |
       MD
     end
   end
@@ -82,8 +83,8 @@ class Views::Docs::Pages::ConfigurationReference < DocsUI::Page
 
         | Key | Default | Used by |
         | --- | --- | --- |
-        | `strict.strict` | `[missing, outdated]` | `validate --strict` |
-        | `strict.strict_all` | `[missing, outdated, duplicate_value]` | `validate --strict-all` |
+        | `strict.strict` | `[missing, outdated, state_format]` | `validate --strict` |
+        | `strict.strict_all` | `[missing, outdated, duplicate_value, state_format]` | `validate --strict-all` |
       MD
     end
   end

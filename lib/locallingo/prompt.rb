@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "glossary"
+
 module Locallingo
   # Builds the translation system prompt: idiomatic-translation and formatting
   # rules, the configured glossary and per-language guide, plus optional caller
@@ -44,7 +46,7 @@ module Locallingo
         #{placeholders_rule(placeholders)}- Preserve HTML tags if present
         #{style.to_sym == :prose ? MARKDOWN_RULES : BREVITY_RULE}- Escape every double quote (") inside a translated value as \\" so the reply stays valid JSON
         - Keep typographic quotes (“ ” „ ‚ « ») exactly as they appear in the source
-        #{glossary_section(config)}#{language_guide_section(config, to)}#{instructions_section(instructions)}
+        #{glossary_section(config, to)}#{language_guide_section(config, to)}#{instructions_section(instructions)}
         Return ONLY a raw JSON object mapping each input key to its translation,
         with no surrounding prose and no markdown code fences:
         {"key1": "translated1", "key2": "translated2"}
@@ -59,11 +61,11 @@ module Locallingo
       "- Preserve every token matching these patterns exactly as it appears, with the same count: #{sources}\n"
     end
 
-    def glossary_section(config)
-      return "" if config.glossary.empty?
+    def glossary_section(config, locale)
+      lines = Glossary.new(config.glossary).prompt_lines(locale)
+      return "" if lines.empty?
 
-      lines = config.glossary.map { |term, meaning| "        - \"#{term}\" = #{meaning}" }
-      "\n## Terminology\n#{lines.join("\n")}\n"
+      "\n## Terminology\n#{lines.map { |line| "        #{line}" }.join("\n")}\n"
     end
 
     def language_guide_section(config, locale)

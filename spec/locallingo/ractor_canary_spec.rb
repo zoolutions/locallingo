@@ -43,6 +43,26 @@ RSpec.describe Locallingo do # rubocop:disable RSpec/SpecFilePathFormat -- spans
                              [/\{\{.*?\}\}/m, /\{%.*?%\}/m].freeze]
   end
 
+  context "with the glossary target checks" do
+    let(:subject_call) do
+      lambda do |entries, source, translation|
+        glossary = Locallingo::Glossary.new(entries)
+        [
+          glossary.check(source:, translation:, locale: "de"),
+          glossary.check(source:, translation: "Bestellposition", locale: "de"),
+          glossary.targets_for("de"),
+          glossary.prompt_lines("de")
+        ]
+      end
+    end
+
+    it_behaves_like "runs inside a non-main Ractor",
+                    inputs: [{ "Acme" => "the product",
+                               "order line" => { "meaning" => "one item",
+                                                 "targets" => { "de" => "Bestellposition" } } },
+                             "Add an order line", "Position hinzufügen"]
+  end
+
   context "with drift decisions over literal state" do
     let(:subject_call) do
       lambda do |source, target, entry|
@@ -71,7 +91,8 @@ RSpec.describe Locallingo do # rubocop:disable RSpec/SpecFilePathFormat -- spans
       lambda do |yaml|
         [nil, "engines/billing"].map do |package|
           config = Locallingo::Configuration.parse(yaml, root_path: "/app", package:)
-          [config.data, config.provider, config.target_locales, config.locales_dir, config.strict_types(:strict)]
+          [config.data, config.provider, config.target_locales, config.locales_dir, config.strict_types(:strict),
+           config.glossary]
         end
       end
     end
@@ -82,6 +103,8 @@ RSpec.describe Locallingo do # rubocop:disable RSpec/SpecFilePathFormat -- spans
         provider: <%= "anthropic" %>
         glossary:
           entity: "business account holder"
+          order line:
+            targets: { de: Bestellposition }
       packages:
         - path: engines/billing
           target_locales: [de]

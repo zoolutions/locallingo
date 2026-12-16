@@ -192,7 +192,7 @@ module Locallingo
       <<~PROMPT
         Review these UI translations for #{config.context}.
         Suggest improvements for clarity, professionalism, and user-friendliness.
-        #{glossary_section}#{language_guide_section(locale)}
+        #{glossary_section(locale)}#{language_guide_section(locale)}
         For each translation that needs improvement, provide:
         1. The issue (brief)
         2. Suggested improvement
@@ -206,11 +206,11 @@ module Locallingo
       PROMPT
     end
 
-    def glossary_section
-      return "" if config.glossary.empty?
+    def glossary_section(locale)
+      lines = Glossary.new(config.glossary).prompt_lines(locale)
+      return "" if lines.empty?
 
-      lines = config.glossary.map { |term, meaning| "        - \"#{term}\" = #{meaning}" }
-      "\n#{config.context} terminology:\n#{lines.join("\n")}\n"
+      "\n#{config.context} terminology:\n#{lines.map { |line| "        #{line}" }.join("\n")}\n"
     end
 
     def language_guide_section(locale)

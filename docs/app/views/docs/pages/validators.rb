@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The four validators, their violation types, and when to enable each.
+# The five validators, their violation types, and when to enable each.
 class Views::Docs::Pages::Validators < DocsUI::Page
   title "Validators"
   eyebrow "Validation & quality"
@@ -13,6 +13,7 @@ class Views::Docs::Pages::Validators < DocsUI::Page
     outdated
     duplicate_values
     manual_edits
+    state_format
   end
 
   private
@@ -31,6 +32,7 @@ class Views::Docs::Pages::Validators < DocsUI::Page
         | Outdated | `outdated` | on |
         | Duplicate values | `duplicate_value` | off |
         | Manual edits | `manual_edit` | off |
+        | State format | `state_format` | on |
       MD
     end
   end
@@ -82,6 +84,20 @@ class Views::Docs::Pages::Validators < DocsUI::Page
         `lingo accept-edits --locale <l> --key <key>` to protect that key (or run
         it unscoped to accept every flagged edit). See
         [Drift & state](/docs/drift-state).
+      MD
+    end
+  end
+
+  def state_format
+    DocsUI::Section("State format") do
+      md <<~'MD'
+        Lists the `.i18n-state/` files, source locale included, that are not in
+        canonical form: keys sorted, every key in its own namespace's file,
+        pretty-printed with a trailing newline. A save leaves an out-of-order
+        file alone while its content is unchanged, so it stays non-canonical
+        until `lingo normalize` rewrites it; a key in another namespace's file
+        moves to its own on the next save. On by default and in both strict tiers, so
+        CI can require normalized state.
       MD
     end
   end

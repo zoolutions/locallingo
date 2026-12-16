@@ -277,4 +277,35 @@ RSpec.describe Locallingo::QualityChecker do
       expect(context).to have_received(:chat)
     end
   end
+
+  describe "glossary in the AI review prompt" do
+    let(:glossary) do
+      { "Workspace" => "the tenant account",
+        "order line" => { "meaning" => "one item on an order", "targets" => { "de" => "Bestellposition" } } }
+    end
+
+    def review_prompt(locale)
+      with_app(config: { "glossary" => glossary }, locales: { locale => { "ui" => { "a" => "Text" } } }) do |root|
+        prompts = []
+        stub_llm_chat do |instructions:, **|
+          prompts << instructions
+          {}
+        end
+        checker_for(root).check(locale:, use_ai: true)
+        return prompts.first
+      end
+    end
+
+    it "keeps a String entry's line as before and renders a Hash entry's meaning and target, not its Hash" do
+      prompt = review_prompt("de")
+
+      expect(prompt).to include(%(        - "Workspace" = the tenant account\n))
+      expect(prompt).to include(%(- "order line" = one item on an order (use exactly: "Bestellposition")))
+      expect(prompt).not_to include("=>")
+    end
+
+    it "leaves the target out when reviewing another locale" do
+      expect(review_prompt("en")).not_to include("Bestellposition")
+    end
+  end
 end

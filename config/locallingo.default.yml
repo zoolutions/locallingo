@@ -51,7 +51,9 @@ defaults:
 
   # Prompt scaffolding. `context` names your product; `glossary` pins domain terms
   # the model must not paraphrase; `placeholder_style` documents your interpolation
-  # syntax so the model preserves it.
+  # syntax so the model preserves it. A glossary value is a hint (String), or
+  # `{ meaning: "...", targets: { fr: "..." } }`: a translation of a text using the
+  # term must then contain that locale's target, or it is retried, then failed.
   context: "a business application"
   placeholder_style: "%<name>s, %<count>s"
   glossary: {}
@@ -66,12 +68,13 @@ defaults:
     outdated: true
     duplicate_values: false   # flags non-activerecord keys duplicating an AR attribute value
     manual_edits: false       # protects hand-edited target values from being overwritten
+    state_format: true        # flags state files not in canonical form (fix: `lingo normalize`)
 
   # What each strict tier fails CI on. `validate --strict` uses `strict`;
   # `validate --strict-all` uses `strict_all`.
   strict:
-    strict: [missing, outdated]
-    strict_all: [missing, outdated, duplicate_value]
+    strict: [missing, outdated, state_format]
+    strict_all: [missing, outdated, duplicate_value, state_format]
 
   # Commands run (in order) after a successful `translate`, from the app root.
   after_translate:

@@ -83,6 +83,19 @@ RSpec.describe Locallingo::CLI do
       end
     end
 
+    it "prints the glossary terms a failed key left out" do
+      config = { "target_locales" => %w[de], "after_translate" => [],
+                 "glossary" => { "goodbye" => { "targets" => { "de" => "Auf Wiedersehen" } } } }
+      with_app(config:, locales:) do |root|
+        stub_llm_chat { |payload:, **| payload.transform_values { "Tschüss" } }
+
+        out, _err, code = run_cli(root, %w[translate])
+
+        expect(out).to include("  - de: greeting.bye (glossary: goodbye)")
+        expect(code).to eq(1)
+      end
+    end
+
     it "reports failures but exits 0 on --dry-run" do
       with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
         stub_llm_chat { |**| raise JSON::ParserError, "unexpected token" }
@@ -113,6 +126,96 @@ RSpec.describe Locallingo::CLI do
         out, _err, code = run_cli(root, %w[validate --strict])
         expect(out).to include("All translations valid")
         expect(code).to eq(0)
+      end
+    end
+  end
+
+  describe "validate --strict and state file format" do
+    let(:full) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
+
+    it "fails on a non-canonical state file and passes once normalize has run" do
+      with_app(config: { "target_locales" => %w[de] }, locales: full) do |root|
+        Locallingo::Manager.new(config: config_for(root)).sync_state!
+        file = File.join(root, ".i18n-state", "greeting.de.json")
+        File.write(file, JSON.generate(JSON.parse(File.read(file))))
+
+        out, _err, code = run_cli(root, %w[validate --strict])
+        expect(out).to include("greeting.de.json", "lingo normalize")
+        expect(code).to eq(1)
+
+        run_cli(root, %w[normalize])
+        out, _err, code = run_cli(root, %w[validate --strict])
+        expect(out).to include("All translations valid")
+        expect(code).to eq(0)
+      end
+    end
+  end
+
+  describe "normalize" do
+    let(:full) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
+
+    def seed(root)
+      write_state(root, "greeting.de.json", "greeting.z" => { "source_hash" => "2" },
+                                            "greeting.hi" => { "source_hash" => "1", "manual" => true })
+    end
+
+    it "--dry-run lists the files it would rewrite and changes nothing" do
+      with_app(config: { "target_locales" => %w[de] }, locales: full) do |root|
+        seed(root)
+        raw = File.read(File.join(root, ".i18n-state", "greeting.de.json"))
+
+        out, _err, code = run_cli(root, %w[normalize --dry-run])
+
+        expect(out).to include("Would normalize 1 state file", "- de: greeting.de.json", "(dry run - no changes made)")
+        expect(File.read(File.join(root, ".i18n-state", "greeting.de.json"))).to eq(raw)
+        expect(code).to eq(0)
+      end
+    end
+
+    it "rewrites the files and reports them, then reports nothing to do" do
+      with_app(config: { "target_locales" => %w[de] }, locales: full) do |root|
+        seed(root)
+
+        out, = run_cli(root, %w[normalize])
+        expect(out).to include("Normalized 1 state file", "- de: greeting.de.json")
+        expect(read_state(root, "greeting.de.json").keys).to eq(%w[greeting.hi greeting.z])
+        expect(read_state(root, "greeting.de.json").dig("greeting.hi", "manual")).to be(true)
+
+        out, = run_cli(root, %w[normalize])
+        expect(out).to include("already canonical")
+      end
+    end
+  end
+
+  describe "sync" do
+    let(:full) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
+
+    def seed(root)
+      write_state(root, "greeting.de.json", "greeting.gone" => { "source_hash" => "1" },
+                                            "greeting.hi" => { "source_hash" => "2" })
+    end
+
+    it "names every pruned entry and ends with the count" do
+      with_app(config: { "target_locales" => %w[de] }, locales: full) do |root|
+        seed(root)
+
+        out, = run_cli(root, %w[sync])
+
+        expect(out).to include("  - de: greeting.gone")
+        expect(out.lines.last.strip).to eq("Pruned 1 state entry")
+        expect(read_state(root, "greeting.de.json").keys).to eq(["greeting.hi"])
+      end
+    end
+
+    it "names them on --dry-run too, without writing" do
+      with_app(config: { "target_locales" => %w[de] }, locales: full) do |root|
+        seed(root)
+
+        out, = run_cli(root, %w[sync --dry-run])
+
+        expect(out).to include("  - de: greeting.gone", "(dry run - no changes made)")
+        expect(out.lines.last.strip).to eq("Would prune 1 state entry")
+        expect(read_state(root, "greeting.de.json").keys).to eq(%w[greeting.gone greeting.hi])
       end
     end
   end
