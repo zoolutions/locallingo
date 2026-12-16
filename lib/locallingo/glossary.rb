@@ -26,9 +26,14 @@ module Locallingo
 
     # Line-breaking and block tags separate words; any other tag (`<b>`,
     # `<wbr>`, `<span>`) may sit inside one, so only its removal leaves a GAP.
-    BREAK_TAGS = %w[br p div li ul ol dl dt dd h1 h2 h3 h4 h5 h6 tr td th table hr blockquote pre section article
-                    header footer].freeze
-    BREAKS = %r{</?(?:#{BREAK_TAGS.join("|")})\b[^<>]*>}i
+    # A `%<p>s` placeholder is not a tag (MARKUP removes it), and `<p-x>` is
+    # a custom element, not `<p>`.
+    BREAK_TAGS = %w[
+      br p div li ul ol dl dt dd h1 h2 h3 h4 h5 h6 tr td th thead tbody tfoot table caption hr blockquote pre
+      section article header footer nav aside main form fieldset legend figure figcaption details summary
+      address dialog menu option optgroup select img
+    ].freeze
+    BREAKS = %r{(?<!%)</?(?:#{BREAK_TAGS.join("|")})(?=[\s/>])[^<>]*>}i
 
     # Code, not text: a term inside one of these is not the term, so neither
     # side of a match reads them.

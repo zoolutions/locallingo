@@ -104,6 +104,11 @@ RSpec.describe Locallingo::Glossary do
         .to eq(["sound"])
       expect(glossary.check(source: "Sound settings", translation: "<p>Réglages de nos</p><p>ondes</p>", locale: "fr"))
         .to eq(["sound"])
+      ["<nav>", "<aside>", "<option>", "<img src=x>", "<figure>", "<tbody>"].each do |tag|
+        expect(glossary.check(source: "Sound settings", translation: "nos#{tag}ondes", locale: "fr")).to eq(["sound"])
+      end
+      expect(glossary.check(source: "Sound settings", translation: "le %<p>son", locale: "fr")).to eq(["sound"])
+      expect(glossary.check(source: "Sound settings", translation: "le <p-x>son</p-x>", locale: "fr")).to eq([])
       expect(described_class.new(entries).check(source: "Order line", translation: "ligne de comman de", locale: "fr"))
         .to eq(["order line"])
     end
