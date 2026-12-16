@@ -116,8 +116,9 @@ and `Translator::Result#rejections` holds `{ "orders.add" => { "glossary" =>
 the prompt. Interpolation placeholders (`%{account}`, `%<account>s`), HTML tags,
 Markdown link targets, URLs, email addresses and, in `Translator`, the
 `placeholders:` matches are left out of the match, so an enforced term and its
-targets must be plain text; where markup was removed from a translation, a
-target may run across the gap (`ligne<br>de com<wbr>mande`).
+targets must be plain text. In a translation a line-breaking or block tag
+(`<br>`, `<p>`) separates words, and a target may run across any other tag
+(`ligne<br>de com<wbr>mande` holds `ligne de commande`).
 Matching folds case and any Unicode space but does no Unicode normalization,
 so write targets in composed form (NFC). A malformed entry (unknown key,
 `targets` not a mapping, a blank or non-plain-text target, an enforced term

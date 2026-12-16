@@ -100,6 +100,10 @@ RSpec.describe Locallingo::Glossary do
       expect(glossary.check(source: "Sound settings", translation: "Ils ont modifié les réglages audio", locale: "fr"))
         .to eq(["sound"])
       expect(glossary.check(source: "Your account", translation: "Ihr Balkon to go", locale: "de")).to eq(["account"])
+      expect(glossary.check(source: "Sound settings", translation: "Réglages de nos<br>ondes", locale: "fr"))
+        .to eq(["sound"])
+      expect(glossary.check(source: "Sound settings", translation: "<p>Réglages de nos</p><p>ondes</p>", locale: "fr"))
+        .to eq(["sound"])
       expect(described_class.new(entries).check(source: "Order line", translation: "ligne de comman de", locale: "fr"))
         .to eq(["order line"])
     end

@@ -24,6 +24,12 @@ module Locallingo
     # the translation separates stay apart. fold keeps it.
     GAP = "\u0001"
 
+    # Line-breaking and block tags separate words; any other tag (`<b>`,
+    # `<wbr>`, `<span>`) may sit inside one, so only its removal leaves a GAP.
+    BREAK_TAGS = %w[br p div li ul ol dl dt dd h1 h2 h3 h4 h5 h6 tr td th table hr blockquote pre section article
+                    header footer].freeze
+    BREAKS = %r{</?(?:#{BREAK_TAGS.join("|")})\b[^<>]*>}i
+
     # Code, not text: a term inside one of these is not the term, so neither
     # side of a match reads them.
     MARKUP = [
@@ -113,14 +119,15 @@ module Locallingo
 
     # The terms whose target for +locale+ is missing from +translation+ although
     # +source+ uses the term; [] when every target is present. MARKUP and the
-    # matches of +ignore+ (Regexps) are left out of both. Where the translation
-    # lost markup, the target may run across the gap, as a space (`<br>`) or as
-    # nothing (`<wbr>`): `ligne<br>de com<wbr>mande` holds `ligne de commande`.
-    # Words the translation itself separates are never joined.
+    # matches of +ignore+ (Regexps) are left out of both. A line-breaking or
+    # block tag in the translation reads as a space (BREAKS); where other
+    # markup was removed, the target may run across the gap, as a space or as
+    # nothing: `ligne<br>de com<wbr>mande` holds `ligne de commande`. Words the
+    # translation separates are never joined.
     def check(source:, translation:, locale:, ignore: [])
       patterns = MARKUP + Array(ignore)
       source_text = self.class.fold(without(source, patterns, " "))
-      translated = self.class.fold(without(translation, patterns, GAP))
+      translated = self.class.fold(without(translation.to_s.gsub(BREAKS, " "), patterns, GAP))
 
       targets_for(locale).filter_map do |term, target|
         term if uses?(source_text, term) && !translated.match?(across_gaps(target))
