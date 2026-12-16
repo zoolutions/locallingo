@@ -61,6 +61,23 @@ RSpec.describe Locallingo::Glossary do
       expect(glossary.check(source: "Your account", translation: "Votre %{account}", locale: "fr")).to eq(["account"])
     end
 
+    it "ignores a term that appears only in a URL, a Markdown link target or an email address" do
+      glossary = described_class.new("account" => { "targets" => { "fr" => "compte" } })
+
+      expect(glossary.check(source: "See [your settings](/account/settings)",
+                            translation: "Voir [vos réglages](/account/settings)", locale: "fr")).to eq([])
+      expect(glossary.check(source: "Visit https://acme.com/account today",
+                            translation: "Visitez https://acme.com/account", locale: "fr")).to eq([])
+      expect(glossary.check(source: "Mail account@acme.com", translation: "Écrivez à account@acme.com", locale: "fr"))
+        .to eq([])
+      expect(glossary.check(source: "See [your account](/account)", translation: "Voir [vos réglages](/account)",
+                            locale: "fr")).to eq(["account"])
+    end
+
+    it "finds a target split by an inline tag such as <wbr>" do
+      expect(glossary.check(source: "Order line", translation: "Bestell<wbr>position", locale: "de")).to eq([])
+    end
+
     it "ignores the matches of the given patterns too" do
       glossary = described_class.new("item" => { "targets" => { "de" => "Artikel" } })
 
@@ -128,7 +145,9 @@ RSpec.describe Locallingo::Glossary do
       "a non-String meaning" => { "order line" => { "meaning" => ["x"] } },
       "a blank term" => { " " => "nothing" },
       "a locale YAML read as a boolean" => { "order line" => { "targets" => { false => "ikke" } } },
-      "a Symbol entry key" => { "order line" => { targets: { "fr" => "ligne" } } }
+      "a Symbol entry key" => { "order line" => { targets: { "fr" => "ligne" } } },
+      "a target holding markup" => { "Acme" => { "targets" => { "fr" => "<b>Acme</b>" } } },
+      "a target holding a placeholder" => { "name" => { "targets" => { "fr" => "%{name}" } } }
     }.each do |description, malformed|
       it "raises Locallingo::Error on #{description}" do
         expect { described_class.validate!(malformed) }.to raise_error(Locallingo::Error, /glossary/)

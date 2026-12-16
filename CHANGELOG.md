@@ -28,7 +28,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   then reported as failed and not written, with a `"glossary" => [terms]`
   rejection (`Translator::Result#rejections`, `Manager#rejections`, and
   `lingo translate`'s failure list). The prompt shows the target for the locale
-  being translated only. Placeholders and HTML tags are left out of the match.
+  being translated only. Placeholders, HTML tags, link targets, URLs and email
+  addresses are left out of the match.
   A String value is a hint, as before.
   `Locallingo::Glossary` is the check. (#46)
 - `lingo normalize` (`Manager#normalize_state!`, `StateStore#normalize`)

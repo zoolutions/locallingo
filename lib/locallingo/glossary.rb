@@ -20,9 +20,16 @@ module Locallingo
   class Glossary
     ENTRY_KEYS = %w[meaning targets].freeze
 
-    # Interpolation placeholders (`%{name}`, `%<name>s`) and HTML tags: a term
-    # inside them is code, not text, so neither side of a match reads them.
-    MARKUP = [/%\{[^}]*\}/, /%<[^>]*>[[:alpha:]]?/, /<[^<>]*>/].freeze
+    # Code, not text: a term inside one of these is not the term, so neither
+    # side of a match reads them.
+    MARKUP = [
+      /%\{[^}]*\}/, # %{name}
+      /%<[^>]*>[[:alpha:]]?/, # %<name>s
+      /<[^<>]*>/, # an HTML tag
+      /\]\([^)]*\)/, # a Markdown link target
+      %r{\b[[:alpha:]][[:alnum:]+.-]*://[^[:space:]]+}, # a URL
+      /[^[:space:]@<>()\[\]]+@[^[:space:]@<>()\[\]]+\.[[:alpha:]]{2,}/ # an email address
+    ].freeze
 
     # Raises Locallingo::Error on a malformed glossary; returns +entries+.
     def self.validate!(entries)
@@ -59,9 +66,14 @@ module Locallingo
         if blank?(locale)
           raise Error, "glossary: #{term.inspect} target locale #{locale.inspect} must be a String (quote it in YAML)"
         end
-        next unless blank?(target)
+        if blank?(target)
+          raise Error, "glossary: #{term.inspect} target for #{locale} must be a non-blank String, " \
+                       "got #{target.inspect}"
+        end
+        next unless MARKUP.any? { |pattern| target.match?(pattern) }
 
-        raise Error, "glossary: #{term.inspect} target for #{locale} must be a non-blank String, got #{target.inspect}"
+        raise Error, "glossary: #{term.inspect} target for #{locale} must be plain text " \
+                     "(no tag, placeholder, URL or email), got #{target.inspect}"
       end
     end
 
@@ -88,15 +100,17 @@ module Locallingo
     end
 
     # The terms whose target for +locale+ is missing from +translation+ although
-    # +source+ uses the term; [] when every target is present. Placeholders,
-    # HTML tags and the matches of +ignore+ (Regexps) are left out of both.
+    # +source+ uses the term; [] when every target is present. MARKUP and the
+    # matches of +ignore+ (Regexps) are left out of both. In the translation a
+    # removed tag reads as a space or as nothing (`Bestell<wbr>position`).
     def check(source:, translation:, locale:, ignore: [])
       patterns = MARKUP + Array(ignore)
-      source_text = self.class.fold(without(source, patterns))
-      translated = self.class.fold(without(translation, patterns))
+      source_text = self.class.fold(without(source, patterns, " "))
+      translated = [" ", ""].map { |gap| self.class.fold(without(translation, patterns, gap)) }
 
       targets_for(locale).filter_map do |term, target|
-        term if uses?(source_text, term) && !translated.include?(self.class.fold(target))
+        folded = self.class.fold(target)
+        term if uses?(source_text, term) && translated.none? { |text| text.include?(folded) }
       end
     end
 
@@ -115,7 +129,7 @@ module Locallingo
 
     private
 
-    def without(text, patterns) = patterns.reduce(text.to_s) { |rest, pattern| rest.gsub(pattern, " ") }
+    def without(text, patterns, gap) = patterns.reduce(text.to_s) { |rest, pattern| rest.gsub(pattern, gap) }
 
     def uses?(source_text, term)
       source_text.match?(/(?<![[:word:]])#{Regexp.escape(self.class.fold(term))}(?![[:word:]])/)

@@ -113,8 +113,9 @@ re-requested in the omitted-key rounds, then reported as failed and not
 written: `lingo translate` prints `- de: orders.add (glossary: order line)`,
 and `Translator::Result#rejections` holds `{ "orders.add" => { "glossary" =>
 ["order line"] } }`. Only the target for the locale being translated is put in
-the prompt. Interpolation placeholders (`%{account}`, `%<account>s`), HTML tags
-and, in `Translator`, the `placeholders:` matches are left out of the match.
+the prompt. Interpolation placeholders (`%{account}`, `%<account>s`), HTML tags,
+Markdown link targets, URLs, email addresses and, in `Translator`, the
+`placeholders:` matches are left out of the match; a target must be plain text.
 Matching folds case and any Unicode space but does no Unicode normalization,
 so write targets in composed form (NFC). A malformed entry (unknown key,
 `targets` not a mapping, a blank target) raises `Locallingo::Error` before any
@@ -147,7 +148,7 @@ their parsed content changes, so a run never re-sorts a namespace it did not
 touch. `lingo normalize` puts them all in canonical form (sorted keys, each key
 in its own namespace's file), and the `state_format` validator (on, and in both
 strict tiers, by default) lists the files that are not. A key found in two state
-files stops every command with `Locallingo::Error` naming both files; a key in
+files stops every command that reads state with `Locallingo::Error` naming both files; a key in
 another namespace's file is moved to its own on the next save. `lingo sync`
 lists each entry it prunes (`- de: billing.old_key`) and ends with the count,
 in `--dry-run` too.
