@@ -36,14 +36,16 @@ module Locallingo
     ].freeze
     BREAKS = %r{</?(?:#{BREAK_TAGS.join("|")})(?=[\s/>])[^<>]*>}i
 
-    # A Kernel#format placeholder. `50%<br>` reads the same, so in a
-    # translation only the placeholders its source holds are taken as one.
-    FORMAT_PLACEHOLDER = /%<[^>]*>[[:alpha:]]?/
+    # A Kernel#format placeholder. `50%<br>` reads the same, so one after a
+    # digit is a percent sign and a tag, and in a translation only the
+    # placeholders its source holds are taken as one.
+    FORMAT_PLACEHOLDER = /(?<![[:digit:]])%<[^>]*>[[:alpha:]]?/
+    INTERPOLATION = /%\{[^}]*\}/
 
     # Code, not text: a term inside one of these is not the term, so neither
     # side of a match reads them.
     MARKUP = [
-      /%\{[^}]*\}/, # %{name}
+      INTERPOLATION, # %{name}
       /<[^<>]*>/, # an HTML tag
       /\]\([^)]*\)/, # a Markdown link target
       # URLs and email addresses are bounded to ASCII (and Latin letters in a
@@ -162,12 +164,13 @@ module Locallingo
 
     private
 
-    # The translation with its source's format placeholders as GAPs and its
-    # line-breaking tags as spaces, before MARKUP goes.
+    # The translation with its source's format placeholders, its `%{name}`
+    # interpolations and its line-breaking tags as spaces (a placeholder
+    # stands for a value: a word of its own), before MARKUP leaves its GAPs.
     def translation_text(source, translation)
       placeholders = source.to_s.scan(FORMAT_PLACEHOLDER).uniq
-      text = placeholders.reduce(translation.to_s) { |rest, token| rest.gsub(token, GAP) }
-      text.gsub(BREAKS, " ")
+      text = placeholders.reduce(translation.to_s) { |rest, token| rest.gsub(token, " ") }
+      text.gsub(INTERPOLATION, " ").gsub(BREAKS, " ")
     end
 
     def without(text, patterns, gap) = patterns.reduce(text.to_s) { |rest, pattern| rest.gsub(pattern, gap) }

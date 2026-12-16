@@ -127,6 +127,23 @@ RSpec.describe Locallingo::Glossary do
       expect(glossary.check(source: "Sound settings", translation: "Remise 50%<b>son</b>", locale: "fr")).to eq([])
     end
 
+    it "never reads a percent sign after a number as a placeholder, in the source either" do
+      glossary = described_class.new("sale" => { "targets" => { "fr" => "Solde" } },
+                                     "order line" => { "targets" => { "de" => "Bestellposition" } })
+
+      expect(glossary.check(source: "Sale: 50%<br>Save now", translation: "Remise 50%<br>Solde", locale: "fr"))
+        .to eq([])
+      expect(glossary.check(source: "Discount 50%<br>Order line", translation: "Rabatt 50%<br>falsch", locale: "de"))
+        .to eq(["order line"])
+    end
+
+    it "reads a placeholder as a word of its own, so a target never runs across it" do
+      glossary = described_class.new("sound" => { "targets" => { "fr" => "son" } })
+
+      expect(glossary.check(source: "Sound %<x>s", translation: "nos%<x>sondes", locale: "fr")).to eq(["sound"])
+      expect(glossary.check(source: "Sound %{x}", translation: "nos%{x}ondes", locale: "fr")).to eq(["sound"])
+    end
+
     it "ignores the matches of the given patterns too" do
       glossary = described_class.new("item" => { "targets" => { "de" => "Artikel" } })
 
