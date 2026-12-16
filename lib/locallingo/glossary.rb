@@ -36,10 +36,11 @@ module Locallingo
     ].freeze
     BREAKS = %r{</?(?:#{BREAK_TAGS.join("|")})(?=[\s/>])[^<>]*>}i
 
-    # A Kernel#format placeholder. `50%<br>` reads the same, so one after a
-    # digit is a percent sign and a tag, and in a translation only the
-    # placeholders its source holds are taken as one.
-    FORMAT_PLACEHOLDER = /(?<![[:digit:]])%<[^>]*>[[:alpha:]]?/
+    # A Kernel#format placeholder, flags and width included (`%<x>.2f`).
+    # `50%<br>` reads the same, so one after a number (and an optional space)
+    # is a percent sign and a tag, and in a translation only the placeholders
+    # its source holds are taken as one.
+    FORMAT_PLACEHOLDER = /(?<![[:digit:]])(?<![[:digit:]][[:space:]])%<[^>]*>[-+0#]*[0-9]*(?:\.[0-9]+)?[[:alpha:]]?/
     INTERPOLATION = /%\{[^}]*\}/
 
     # Code, not text: a term inside one of these is not the term, so neither
@@ -140,9 +141,9 @@ module Locallingo
     # nothing: `ligne<br>de com<wbr>mande` holds `ligne de commande`. Words the
     # translation separates are never joined.
     def check(source:, translation:, locale:, ignore: [])
-      patterns = MARKUP + Array(ignore)
-      source_text = self.class.fold(without(source, [FORMAT_PLACEHOLDER, *patterns], " "))
-      translated = self.class.fold(without(translation_text(source, translation), patterns, GAP))
+      ignore = Array(ignore)
+      source_text = self.class.fold(without(source, [FORMAT_PLACEHOLDER, *MARKUP, *ignore], " "))
+      translated = self.class.fold(without(translation_text(source, translation, ignore), MARKUP, GAP))
 
       targets_for(locale).filter_map do |term, target|
         term if uses?(source_text, term) && !translated.match?(across_gaps(target))
@@ -165,12 +166,13 @@ module Locallingo
     private
 
     # The translation with its source's format placeholders, its `%{name}`
-    # interpolations and its line-breaking tags as spaces (a placeholder
-    # stands for a value: a word of its own), before MARKUP leaves its GAPs.
-    def translation_text(source, translation)
+    # interpolations, the matches of +ignore+ and its line-breaking tags as
+    # spaces (a placeholder stands for a value: a word of its own), before
+    # MARKUP leaves its GAPs.
+    def translation_text(source, translation, ignore)
       placeholders = source.to_s.scan(FORMAT_PLACEHOLDER).uniq
       text = placeholders.reduce(translation.to_s) { |rest, token| rest.gsub(token, " ") }
-      text.gsub(INTERPOLATION, " ").gsub(BREAKS, " ")
+      without(text, [INTERPOLATION, *ignore], " ").gsub(BREAKS, " ")
     end
 
     def without(text, patterns, gap) = patterns.reduce(text.to_s) { |rest, pattern| rest.gsub(pattern, gap) }
