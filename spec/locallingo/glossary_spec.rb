@@ -1,0 +1,110 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+RSpec.describe Locallingo::Glossary do
+  subject(:glossary) { described_class.new(entries) }
+
+  let(:entries) do
+    {
+      "Acme" => "the product name; never translate",
+      "order line" => {
+        "meaning" => "one item on an order",
+        "targets" => { "fr" => "ligne de commande", "de" => "Bestellposition" }
+      },
+      "Größe" => { "targets" => { "en" => "size" } },
+      "C++" => { "targets" => { "de" => "C++" } }
+    }
+  end
+
+  describe "#check" do
+    it "returns nothing when the translation contains the target" do
+      expect(glossary.check(source: "Add an order line", translation: "Ajouter une ligne de commande", locale: "fr"))
+        .to eq([])
+    end
+
+    it "returns the term whose target is missing from the translation" do
+      expect(glossary.check(source: "Add an order line", translation: "Ajouter une ligne", locale: "fr"))
+        .to eq(["order line"])
+    end
+
+    it "matches the source term case-insensitively on whole words only" do
+      expect(glossary.check(source: "ORDER LINE total", translation: "Total", locale: "fr")).to eq(["order line"])
+      expect(glossary.check(source: "reorder lines", translation: "Total", locale: "fr")).to eq([])
+    end
+
+    it "matches the target case-insensitively as a substring, so compounds and inflections pass" do
+      expect(glossary.check(source: "Order line", translation: "Die BESTELLPOSITIONEN", locale: "de")).to eq([])
+      expect(glossary.check(source: "Order line", translation: "Neue Bestellpositionsnummer", locale: "de")).to eq([])
+    end
+
+    it "ignores whitespace differences and folds case beyond ASCII" do
+      expect(glossary.check(source: "Die GRÖSSE", translation: "the Size", locale: "en")).to eq([])
+      expect(glossary.check(source: "an order\n line", translation: "une ligne  de\tcommande", locale: "fr")).to eq([])
+    end
+
+    it "matches a term that ends in a non-word character" do
+      expect(glossary.check(source: "Learn C++ today", translation: "Lerne heute", locale: "de")).to eq(["C++"])
+      expect(glossary.check(source: "Learn C++ today", translation: "Lerne C++ heute", locale: "de")).to eq([])
+    end
+
+    it "skips the check for a locale with no target" do
+      expect(glossary.check(source: "Add an order line", translation: "Lägg till", locale: "sv")).to eq([])
+    end
+
+    it "never checks a String (hint-only) entry" do
+      expect(glossary.check(source: "Acme rocks", translation: "Ça roule", locale: "fr")).to eq([])
+    end
+  end
+
+  describe "#targets_for" do
+    it "maps each term with a target for the locale to that target" do
+      expect(glossary.targets_for("de")).to eq("order line" => "Bestellposition", "C++" => "C++")
+      expect(glossary.targets_for(:fr)).to eq("order line" => "ligne de commande")
+      expect(glossary.targets_for("sv")).to eq({})
+    end
+  end
+
+  describe "#prompt_lines" do
+    it "renders a String entry exactly as before" do
+      expect(glossary.prompt_lines("fr").first).to eq('- "Acme" = the product name; never translate')
+    end
+
+    it "renders the target for the locale being translated only" do
+      lines = glossary.prompt_lines("fr")
+
+      expect(lines).to include('- "order line" = one item on an order (use exactly: "ligne de commande")')
+      expect(lines.join("\n")).not_to include("Bestellposition")
+    end
+
+    it "renders an entry with no meaning and no target for the locale as the bare term" do
+      expect(glossary.prompt_lines("fr")).to include('- "Größe"')
+      expect(glossary.prompt_lines("en")).to include('- "Größe" (use exactly: "size")')
+    end
+  end
+
+  describe ".validate!" do
+    it "returns the entries when they are well formed" do
+      expect(described_class.validate!(entries)).to equal(entries)
+    end
+
+    it "accepts nil as an empty glossary" do
+      expect(described_class.new(nil).prompt_lines("fr")).to eq([])
+    end
+
+    {
+      "a list instead of a mapping" => ["order line"],
+      "an unknown key" => { "order line" => { "target" => { "fr" => "ligne" } } },
+      "targets that are not a mapping" => { "order line" => { "targets" => "ligne" } },
+      "a blank target" => { "order line" => { "targets" => { "fr" => " " } } },
+      "a non-String target" => { "order line" => { "targets" => { "fr" => 3 } } },
+      "a non-String meaning" => { "order line" => { "meaning" => ["x"] } },
+      "a blank term" => { " " => "nothing" },
+      "a locale YAML read as a boolean" => { "order line" => { "targets" => { false => "ikke" } } }
+    }.each do |description, malformed|
+      it "raises Locallingo::Error on #{description}" do
+        expect { described_class.validate!(malformed) }.to raise_error(Locallingo::Error, /glossary/)
+      end
+    end
+  end
+end

@@ -21,7 +21,7 @@ i18n-tasks — packaged as a gem (ships the `lingo` CLI).
 1. **NO version bumps in PRs** — `bin/release` (→ `rake release[x.y.z]`) owns `version.rb`; PRs must not touch it
 2. **NO storing or logging API keys** — keys come from ENV, `Locallingo.configure`, or `RubyLLM.configure`; never persist them
 3. **NO dropping `manual` flags from state** — sync is non-destructive; hand-edit protection must survive every state rewrite
-4. **NO rewriting unchanged state files** — `StateStore#save` skips byte-identical files so diffs stay small; keep it that way
+4. **NO rewriting unchanged state files** — `StateStore#save` skips files whose parsed content is unchanged (whatever their key order) so diffs stay small; canonical form is `lingo normalize`'s job; keep it that way
 5. **NO state files without a trailing final newline** — writer output must be POSIX-conformant and idempotent
 
 ### Always Do
@@ -58,9 +58,10 @@ CLI          exe/lingo, lib/locallingo/cli.rb (arg parsing, command dispatch)
 Manager      lib/locallingo/manager.rb (orchestrates status/translate/validate/accept-edits/sync)
 State        lib/locallingo/state_store.rb (per-namespace drift state under .i18n-state/)
 Providers    lib/locallingo/providers/ruby_llm.rb (LLM translation calls)
-Validators   lib/locallingo/validators/ (missing, outdated, duplicate_values, manual_edits)
+Validators   lib/locallingo/validators/ (missing, outdated, duplicate_values, manual_edits, state_format)
 Quality      lib/locallingo/quality_checker.rb, lib/locallingo/quality/ (static_rules, terminology, british_spellings)
 Config       lib/locallingo/configuration.rb, settings.rb (.locallingo.yml + .locallingo.rb)
+Glossary     lib/locallingo/glossary.rb, acceptance.rb (glossary targets + placeholders, the BatchTranslator accept check)
 Helpers      lib/locallingo/json_extraction.rb, key_flattener.rb, reporter.rb
 RuboCop      lib/rubocop/cop/locallingo/ (RelativeI18nKey, StrftimeInView), config/default.yml
 ```

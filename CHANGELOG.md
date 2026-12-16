@@ -21,6 +21,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   checks, terminology, British spellings and the optional AI review over a
   `{ key => text }` hash instead of the locale files; `QualityChecker.new`
   takes `context:` (a `RubyLLM::Context`) for the AI pass. (#43)
+- Glossary targets: a `glossary` value may be a mapping with `meaning` and
+  `targets` (`{ locale => term }`). When a source text contains the term (whole
+  words, case-insensitive), its translation must contain the target for its
+  locale (case-insensitive substring); a value that does not is re-requested,
+  then reported as failed and not written, with a `"glossary" => [terms]`
+  rejection (`Translator::Result#rejections`, `Manager#rejections`, and
+  `lingo translate`'s failure list). The prompt shows the target for the locale
+  being translated only. A String value is a hint, as before.
+  `Locallingo::Glossary` is the check. (#46)
+- `lingo normalize` (`Manager#normalize_state!`, `StateStore#normalize`)
+  rewrites every state file in canonical form without changing its content;
+  `--dry-run` lists the files. The new `state_format` validator lists
+  non-canonical state files. (#46)
+- `lingo sync` (and `--dry-run`) names every state entry it prunes and ends
+  with the count. (#46)
+
+### Changed
+- `StateStore#save` leaves a file alone when its parsed content is unchanged
+  (it compared bytes), so a run no longer re-sorts state files of namespaces it
+  did not touch. It returns the keys it moved out of another namespace's file.
+  (#46)
+- A state key found in two files of one locale raises `Locallingo::Error`
+  naming the key and both files; before, the file read last won silently. A key
+  in another namespace's file (and no other) moves to its own on the next save,
+  logged. A state file that is not a JSON object raises too. (#46)
+- `state_format` is on by default and in both default strict tiers, so
+  `lingo validate --strict` fails on a state file that is not in canonical
+  form: run `lingo normalize` once after upgrading. A `strict:` list of your
+  own does not include it until you add it. (#46)
+- `Manager#sync_state!` returns a `Manager::SyncResult` (`state`, `pruned`)
+  instead of the state Hash; on `--dry-run` its state is what the sync would
+  write (it was the state on disk). It computes every locale before writing
+  any. (#46)
+- A non-String glossary term (a YAML key such as `no:` read as a boolean)
+  raises `Locallingo::Error`; quote it. (#46)
 
 ## [0.6.0] - 2026-10-15
 

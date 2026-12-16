@@ -65,8 +65,8 @@ class Views::Docs::Pages::Configuration < DocsUI::Page
             manual_edits: false
 
           strict:
-            strict: [missing, outdated]
-            strict_all: [missing, outdated, duplicate_value]
+            strict: [missing, outdated, state_format]
+            strict_all: [missing, outdated, duplicate_value, state_format]
 
           after_translate:
             - "bundle exec i18n-tasks normalize -p"

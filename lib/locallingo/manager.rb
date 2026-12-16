@@ -12,10 +12,13 @@ require_relative "drift"
 require_relative "providers/ruby_llm"
 require_relative "batch_translator"
 require_relative "prompt"
+require_relative "glossary"
+require_relative "acceptance"
 require_relative "validators/missing"
 require_relative "validators/outdated"
 require_relative "validators/duplicate_values"
 require_relative "validators/manual_edits"
+require_relative "validators/state_format"
 
 module Locallingo
   # Manages translations with source-hash change detection.
@@ -32,7 +35,13 @@ module Locallingo
     MAX_MISSING_RETRIES = BatchTranslator::MAX_MISSING_RETRIES
     BASE_SLEEP_DURATION = BatchTranslator::BASE_SLEEP_DURATION
 
-    attr_reader :config, :dry_run, :verbose, :logger, :cli_name
+    # What #sync_state! did: the synced state per locale, and the keys it
+    # pruned per locale (sorted; computed, not written, on a dry run).
+    SyncResult = Data.define(:state, :pruned)
+
+    # `rejections` holds the last #translate! run's reasons per locale:
+    # `{ locale => { key => { "glossary" => [terms] } } }`.
+    attr_reader :config, :dry_run, :verbose, :logger, :cli_name, :rejections
 
     def initialize(config: nil, root_path: nil, package: nil,
                    dry_run: false, verbose: false, logger: nil, cli_name: "lingo")
@@ -44,6 +53,7 @@ module Locallingo
       @drift = Drift.new
       @provider = Providers::RubyLLM.new(provider: @config.provider)
       @logger = logger || build_logger
+      @rejections = {}
     end
 
     # Current translation status per target locale.
@@ -90,6 +100,7 @@ module Locallingo
         end
       end
 
+      violations.concat(state_format_violations) if config.validator_enabled?(:state_format)
       violations
     end
 
@@ -99,7 +110,9 @@ module Locallingo
     # Manual (hand-edited) keys are skipped by `force` and `force_keys`;
     # `include_manual` lets the named `force_keys` overwrite them anyway.
     def translate!(locale: nil, force: false, force_keys: [], include_manual: false)
+      @glossary = Glossary.new(config.glossary)
       @provider.ensure_credentials!
+      @rejections = {}
 
       locales_to_process = locale ? [locale] : config.target_locales
       source = load_source_translations
@@ -132,7 +145,7 @@ module Locallingo
         accepted.each do |key|
           locale_state[key] = @drift.record(source: source[key], target: target[key], manual: true)
         end
-        @state.save(target_locale, locale_state) unless dry_run
+        save_state(target_locale, locale_state) unless dry_run
         results[target_locale] = accepted
       end
     end
@@ -147,20 +160,28 @@ module Locallingo
     # keys that no longer exist. An existing `target_hash` and the `manual`
     # flag are never touched — hand-edit protection is never dropped by a
     # sync; use `accept_edits!` to resolve hand-edit drift explicitly.
-    # Returns the combined state.
+    # Every locale is computed before any is written, so a state error in one
+    # locale writes nothing. Returns a SyncResult.
     def sync_state!
       source = load_source_translations
 
       en_state = @state.load(config.source_locale)
       source.each { |key, value| en_state[key] = { "source_hash" => @state.hash(value) } }
-      en_state.each_key { |key| en_state.delete(key) unless source.key?(key) }
-      @state.save(config.source_locale, en_state) unless dry_run
+      state = { config.source_locale => en_state }
+      pruned = { config.source_locale => prune!(en_state, source) }
 
-      config.target_locales.each { |locale| sync_locale_state(source, locale) }
+      config.target_locales.each do |locale|
+        state[locale], pruned[locale] = sync_locale_state(source, locale)
+      end
+      state.each { |locale, locale_state| save_state(locale, locale_state) } unless dry_run
+      SyncResult.new(state:, pruned:)
+    end
 
-      combined = { config.source_locale => @state.load(config.source_locale) }
-      config.target_locales.each { |locale| combined[locale] = @state.load(locale) }
-      combined
+    # Rewrite every state file (source and target locales) in canonical form
+    # without changing its content. Returns `{ locale => [file basenames] }`,
+    # the files rewritten (or, on a dry run, that would be).
+    def normalize_state!
+      config.all_locales.to_h { |locale| [locale, @state.normalize(locale, dry_run:)] }
     end
 
     # Run the configured after_translate hook commands (from the app root, in
@@ -177,11 +198,31 @@ module Locallingo
     def missing_validator = @missing_validator ||= Validators::Missing.new(cli_name:)
     def outdated_validator = @outdated_validator ||= Validators::Outdated.new(cli_name:)
 
-    def batch_translator
-      @batch_translator ||= BatchTranslator.new(
+    # One per locale: `accept` enforces that locale's glossary targets.
+    def batch_translator(locale)
+      BatchTranslator.new(
         provider: @provider, model: config.translate_model, batch_size: config.batch_size,
-        max_batch_chars: config.max_batch_chars, pause: config.pause, log: method(:log)
+        max_batch_chars: config.max_batch_chars, pause: config.pause, log: method(:log),
+        accept: Acceptance.build(patterns: [], glossary: @glossary || Glossary.new(config.glossary), locale:)
       )
+    end
+
+    def state_format_violations
+      validator = Validators::StateFormat.new(cli_name:)
+      config.all_locales.flat_map { |locale| validator.call(files: @state.normalize(locale, dry_run: true), locale:) }
+    end
+
+    def save_state(locale, locale_state)
+      @state.save(locale, locale_state).each do |key, from, to|
+        log("  Moved state key #{key} from #{from} to #{to}")
+      end
+    end
+
+    # Removes the keys of +state+ not in +keep+; returns them, sorted.
+    def prune!(state, keep)
+      gone = state.keys.reject { |key| keep.key?(key) }.sort
+      gone.each { |key| state.delete(key) }
+      gone
     end
 
     def sync_locale_state(source, locale)
@@ -200,8 +241,7 @@ module Locallingo
         entry["target_hash"] ||= @state.hash(value)
         locale_state[key] = entry
       end
-      locale_state.each_key { |key| locale_state.delete(key) unless target.key?(key) }
-      @state.save(locale, locale_state) unless dry_run
+      [locale_state, prune!(locale_state, target)]
     end
 
     def keys_to_accept(source, target, locale_state, keys:, all:)
@@ -225,6 +265,7 @@ module Locallingo
 
     def translate_locale(source, target_locale, force:, force_keys:, include_manual:)
       log("Processing #{target_locale}...")
+      @rejections[target_locale] = {}
 
       target = load_locale_translations(target_locale)
       locale_state = @state.load(target_locale)
@@ -246,13 +287,14 @@ module Locallingo
       end
 
       log("  Translating #{keys.size} keys...")
-      translated, failed = batch_translator.call(source, keys, instructions: translation_prompt(target_locale))
+      translated, failed, @rejections[target_locale] =
+        batch_translator(target_locale).call(source, keys, instructions: translation_prompt(target_locale))
 
       successful = translated.except(*failed)
       unless dry_run
         merge_translations(target_locale, successful)
         update_locale_state(source, locale_state, successful)
-        @state.save(target_locale, locale_state)
+        save_state(target_locale, locale_state)
       end
 
       log("  Completed #{target_locale}: #{successful.size} translated, #{failed.size} failed")

@@ -223,9 +223,24 @@ RSpec.describe Locallingo::Configuration do
     it "returns the configured symbols per tier" do
       with_app(locales: {}, config: {}) do |root|
         config = config_for(root)
-        expect(config.strict_types(:strict)).to eq(%i[missing outdated])
-        expect(config.strict_types(:strict_all)).to eq(%i[missing outdated duplicate_value])
+        expect(config.strict_types(:strict)).to eq(%i[missing outdated state_format])
+        expect(config.strict_types(:strict_all)).to eq(%i[missing outdated duplicate_value state_format])
       end
+    end
+  end
+
+  describe "#glossary" do
+    it "returns String and Hash entries as configured" do
+      glossary = { "Acme" => "the product", "order line" => { "targets" => { "fr" => "ligne de commande" } } }
+      config = described_class.new(root_path: Dir.pwd, data: { "glossary" => glossary })
+
+      expect(config.glossary).to eq(glossary)
+    end
+
+    it "raises Locallingo::Error on a malformed Hash entry" do
+      config = described_class.new(root_path: Dir.pwd, data: { "glossary" => { "order line" => { "targets" => [] } } })
+
+      expect { config.glossary }.to raise_error(Locallingo::Error, /glossary: "order line" targets/)
     end
   end
 end

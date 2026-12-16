@@ -227,4 +227,80 @@ RSpec.describe Locallingo::Translator do
       expect(calls).to be_empty
     end
   end
+
+  describe "glossary targets" do
+    let(:config) do
+      base = Locallingo::Configuration.new(root_path: Dir.pwd).data
+      Locallingo::Configuration.new(
+        root_path: Dir.pwd,
+        data: base.merge(
+          "provider" => "anthropic",
+          "glossary" => {
+            "Workspace" => "the tenant account",
+            "order line" => { "meaning" => "one item on an order", "targets" => { "de" => "Bestellposition" } }
+          }
+        )
+      )
+    end
+    let(:texts) { { "add" => "Add an order line", "title" => "Hello" } }
+
+    before { stub_const("Locallingo::BatchTranslator::BASE_SLEEP_DURATION", 0) }
+
+    it "re-requests a value missing its target and accepts a retry that uses it" do
+      stub_chat do |payload|
+        next { "add" => "Position hinzufügen", "title" => "Hallo" } if calls.size == 1
+
+        { "add" => "Bestellposition hinzufügen" }.slice(*payload.keys)
+      end
+
+      result = build.translate(texts, from: "en", to: "de")
+
+      expect(calls.map { |c| c[:payload].keys }).to eq([%w[add title], %w[add]])
+      expect(result.translations).to eq("add" => "Bestellposition hinzufügen", "title" => "Hallo")
+      expect(result.rejections).to eq({})
+    end
+
+    it "reports a value still missing its target as failed with a glossary rejection, never as a translation" do
+      stub_chat { |payload| { "add" => "Position hinzufügen", "title" => "Hallo" }.slice(*payload.keys) }
+
+      result = build.translate(texts, from: "en", to: "de")
+
+      expect(result.translations).to eq("title" => "Hallo")
+      expect(result.failed).to eq(["add"])
+      expect(result.rejections).to eq("add" => { "glossary" => ["order line"] })
+    end
+
+    it "puts placeholder and glossary reasons side by side" do
+      stub_chat { |payload| payload.transform_values { "Position" } }
+
+      result = build.translate({ "add" => "Add an order line to %{name}" }, from: "en", to: "de",
+                                                                            placeholders: [/%\{\w+\}/])
+
+      expect(result.rejections).to eq(
+        "add" => { "missing" => ["%{name}"], "extra" => [], "glossary" => ["order line"] }
+      )
+    end
+
+    it "checks nothing for a locale without targets" do
+      stub_chat { |payload| payload.transform_values { "kaputt" } }
+
+      result = build.translate(texts, from: "en", to: "sv")
+
+      expect(result.failed).to eq([])
+      expect(result.rejections).to eq({})
+    end
+
+    it "raises on a malformed glossary before any call" do
+      broken = Locallingo::Configuration.new(
+        root_path: Dir.pwd, data: config.data.merge("glossary" => { "order line" => { "targets" => "x" } })
+      )
+      stub_chat
+
+      expect do
+        described_class.new(config: broken, pause: 0, logger: Logger.new(nil)).translate(texts, from: "en", to: "de")
+      end
+        .to raise_error(Locallingo::Error, /glossary/)
+      expect(calls).to be_empty
+    end
+  end
 end

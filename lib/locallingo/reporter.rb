@@ -9,7 +9,7 @@ module Locallingo
   class Reporter
     SEVERITY_ICONS = { error: "🔴", warning: "🟡", info: "🔵" }.freeze
     TYPE_ICONS = {
-      missing: "❌", outdated: "🔄", duplicate_value: "🔁", manual_edit: "✏️"
+      missing: "❌", outdated: "🔄", duplicate_value: "🔁", manual_edit: "✏️", state_format: "🗂️"
     }.freeze
 
     def initialize(config:, format: :text, io: $stdout, cli_name: "lingo")
