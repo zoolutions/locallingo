@@ -113,8 +113,12 @@ re-requested in the omitted-key rounds, then reported as failed and not
 written: `lingo translate` prints `- de: orders.add (glossary: order line)`,
 and `Translator::Result#rejections` holds `{ "orders.add" => { "glossary" =>
 ["order line"] } }`. Only the target for the locale being translated is put in
-the prompt. A malformed entry (unknown key, `targets` not a mapping, a blank
-target) raises `Locallingo::Error` before any provider call.
+the prompt. Interpolation placeholders (`%{account}`, `%<account>s`), HTML tags
+and, in `Translator`, the `placeholders:` matches are left out of the match.
+Matching folds case and any Unicode space but does no Unicode normalization,
+so write targets in composed form (NFC). A malformed entry (unknown key,
+`targets` not a mapping, a blank target) raises `Locallingo::Error` before any
+provider call.
 
 ## CLI
 

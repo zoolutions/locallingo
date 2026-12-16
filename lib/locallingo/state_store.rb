@@ -78,7 +78,7 @@ module Locallingo
       present = state_files(locale)
       wanted = by_file(locale, state)
 
-      rewrite = wanted.reject { |file, keys| present.include?(file) && File.read(file) == self.class.canonical(keys) }
+      rewrite = wanted.reject { |file, keys| present.include?(file) && canonical?(file, keys) }
       remove = present - wanted.keys
       unless dry_run
         rewrite.each { |file, keys| File.write(file, self.class.canonical(keys)) }
@@ -88,6 +88,8 @@ module Locallingo
     end
 
     private
+
+    def canonical?(file, keys) = File.read(file, encoding: "UTF-8") == self.class.canonical(keys)
 
     def state_files(locale) = Dir.glob(File.join(state_dir, "*.#{locale}.json"))
 
@@ -99,7 +101,7 @@ module Locallingo
     end
 
     def read(file)
-      keys = JSON.parse(File.read(file))
+      keys = JSON.parse(File.read(file, encoding: "UTF-8"))
       return keys if keys.is_a?(Hash)
 
       raise Error, "State file #{File.basename(file)} must hold a JSON object of key => entry. " \

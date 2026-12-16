@@ -20,6 +20,10 @@ module Locallingo
   class Glossary
     ENTRY_KEYS = %w[meaning targets].freeze
 
+    # Interpolation placeholders (`%{name}`, `%<name>s`) and HTML tags: a term
+    # inside them is code, not text, so neither side of a match reads them.
+    MARKUP = [/%\{[^}]*\}/, /%<[^>]*>[[:alpha:]]?/, /<[^<>]*>/].freeze
+
     # Raises Locallingo::Error on a malformed glossary; returns +entries+.
     def self.validate!(entries)
       return entries if entries.nil?
@@ -36,9 +40,11 @@ module Locallingo
     end
 
     def self.validate_entry!(term, entry)
-      unknown = entry.keys.map(&:to_s) - ENTRY_KEYS
-      raise Error, "glossary: #{term.inspect} has unknown key(s) #{unknown.join(", ")} (allowed: meaning, targets)" if
-        unknown.any?
+      unknown = entry.keys - ENTRY_KEYS
+      if unknown.any?
+        raise Error, "glossary: #{term.inspect} has unknown key(s) #{unknown.map(&:inspect).join(", ")} " \
+                     "(allowed: \"meaning\", \"targets\")"
+      end
 
       meaning = entry["meaning"]
       raise Error, "glossary: #{term.inspect} meaning must be a String" unless meaning.nil? || meaning.is_a?(String)
@@ -61,10 +67,10 @@ module Locallingo
 
     def self.blank?(value) = !value.is_a?(String) || value.strip.empty?
 
-    # Case-folded and single-spaced: what both sides of a match compare. No
-    # Unicode normalization: String#unicode_normalize reads tables a non-main
-    # Ractor cannot reach.
-    def self.fold(text) = text.to_s.downcase(:fold).gsub(/\s+/, " ").strip
+    # Case-folded and single-spaced (any Unicode space): what both sides of a
+    # match compare. No Unicode normalization: String#unicode_normalize reads
+    # tables a non-main Ractor cannot reach, so write targets composed (NFC).
+    def self.fold(text) = text.to_s.downcase(:fold).gsub(/[[:space:]]+/, " ").strip
 
     private_class_method :validate_entry!, :validate_targets!, :blank?
 
@@ -82,10 +88,12 @@ module Locallingo
     end
 
     # The terms whose target for +locale+ is missing from +translation+ although
-    # +source+ uses the term; [] when every target is present.
-    def check(source:, translation:, locale:)
-      source_text = self.class.fold(source)
-      translated = self.class.fold(translation)
+    # +source+ uses the term; [] when every target is present. Placeholders,
+    # HTML tags and the matches of +ignore+ (Regexps) are left out of both.
+    def check(source:, translation:, locale:, ignore: [])
+      patterns = MARKUP + Array(ignore)
+      source_text = self.class.fold(without(source, patterns))
+      translated = self.class.fold(without(translation, patterns))
 
       targets_for(locale).filter_map do |term, target|
         term if uses?(source_text, term) && !translated.include?(self.class.fold(target))
@@ -106,6 +114,8 @@ module Locallingo
     end
 
     private
+
+    def without(text, patterns) = patterns.reduce(text.to_s) { |rest, pattern| rest.gsub(pattern, " ") }
 
     def uses?(source_text, term)
       source_text.match?(/(?<![[:word:]])#{Regexp.escape(self.class.fold(term))}(?![[:word:]])/)

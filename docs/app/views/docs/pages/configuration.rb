@@ -63,6 +63,7 @@ class Views::Docs::Pages::Configuration < DocsUI::Page
             outdated: true
             duplicate_values: true
             manual_edits: false
+            state_format: true
 
           strict:
             strict: [missing, outdated, state_format]

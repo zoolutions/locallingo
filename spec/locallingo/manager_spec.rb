@@ -795,6 +795,27 @@ RSpec.describe Locallingo::Manager do
     end
   end
 
+  describe "#translate! with a key in two state files of a later locale" do
+    it "raises before any provider call or write" do
+      with_app(config: { "target_locales" => %w[de fr], "after_translate" => [] },
+               locales: { "en" => { "greeting" => { "hi" => "Hello" } } }) do |root|
+        write_state(root, "greeting.fr.json", "greeting.hi" => { "source_hash" => "1" })
+        write_state(root, "other.fr.json", "greeting.hi" => { "source_hash" => "2" })
+        calls = []
+        stub_llm_chat do |payload:, **|
+          calls << payload
+          payload.transform_values { |v| "X:#{v}" }
+        end
+
+        expect { described_class.new(config: config_for(root), logger: Logger.new(nil)).translate! }
+          .to raise_error(Locallingo::Error, /greeting\.hi/)
+        expect(calls).to be_empty
+        expect(File).not_to exist(File.join(root, "config/locales/greeting.de.yml"))
+        expect(File).not_to exist(File.join(root, ".i18n-state/greeting.de.json"))
+      end
+    end
+  end
+
   describe "#translate! moving a misplaced state key" do
     it "logs the move and keeps the entry's manual flag" do
       with_app(config: { "target_locales" => %w[de] },

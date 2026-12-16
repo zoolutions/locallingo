@@ -143,6 +143,30 @@ RSpec.describe Locallingo::StateStore do
     end
   end
 
+  describe "state files with non-ASCII keys" do
+    around do |example|
+      external = Encoding.default_external
+      silence = $VERBOSE
+      $VERBOSE = nil
+      Encoding.default_external = Encoding::US_ASCII
+      example.run
+    ensure
+      Encoding.default_external = external
+      $VERBOSE = silence
+    end
+
+    it "reads them as UTF-8 whatever the process locale" do
+      Dir.mktmpdir("locallingo-state") do |dir|
+        File.write(File.join(dir, "größe.fr.json"), "#{JSON.pretty_generate("größe.a" => { "source_hash" => "1" })}\n",
+                   encoding: "UTF-8")
+        store = described_class.new(dir)
+
+        expect(store.load("fr")).to eq("größe.a" => { "source_hash" => "1" })
+        expect(store.normalize("fr")).to eq([])
+      end
+    end
+  end
+
   describe "#load with a corrupted file" do
     it "raises Locallingo::Error naming the file instead of resetting state" do
       Dir.mktmpdir("locallingo-state") do |dir|

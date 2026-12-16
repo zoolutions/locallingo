@@ -43,6 +43,33 @@ RSpec.describe Locallingo::Glossary do
       expect(glossary.check(source: "an order\n line", translation: "une ligne  de\tcommande", locale: "fr")).to eq([])
     end
 
+    it "treats non-breaking and narrow no-break spaces as spaces" do
+      expect(glossary.check(source: "Add an order\u00a0line", translation: "Ajouter une ligne de\u00a0commande",
+                            locale: "fr")).to eq([])
+      expect(glossary.check(source: "Add an order line", translation: "Ajouter une ligne\u202fde commande",
+                            locale: "fr")).to eq([])
+    end
+
+    it "ignores a term that appears only in an interpolation placeholder or HTML markup" do
+      glossary = described_class.new("account" => { "targets" => { "fr" => "compte" } })
+
+      expect(glossary.check(source: "Welcome, %{account}!", translation: "Bienvenue, %{account} !", locale: "fr"))
+        .to eq([])
+      expect(glossary.check(source: "Hi %<account>s", translation: "Salut %<account>s", locale: "fr")).to eq([])
+      expect(glossary.check(source: '<a href="/account">Settings</a>', translation: '<a href="/account">Réglages</a>',
+                            locale: "fr")).to eq([])
+      expect(glossary.check(source: "Your account", translation: "Votre %{account}", locale: "fr")).to eq(["account"])
+    end
+
+    it "ignores the matches of the given patterns too" do
+      glossary = described_class.new("item" => { "targets" => { "de" => "Artikel" } })
+
+      expect(glossary.check(source: "Your {{ item.name }}", translation: "Ihr {{ item.name }}", locale: "de",
+                            ignore: [/\{\{.*?\}\}/m])).to eq([])
+      expect(glossary.check(source: "Your {{ item.name }}", translation: "Ihr {{ item.name }}", locale: "de"))
+        .to eq(["item"])
+    end
+
     it "matches a term that ends in a non-word character" do
       expect(glossary.check(source: "Learn C++ today", translation: "Lerne heute", locale: "de")).to eq(["C++"])
       expect(glossary.check(source: "Learn C++ today", translation: "Lerne C++ heute", locale: "de")).to eq([])
@@ -100,7 +127,8 @@ RSpec.describe Locallingo::Glossary do
       "a non-String target" => { "order line" => { "targets" => { "fr" => 3 } } },
       "a non-String meaning" => { "order line" => { "meaning" => ["x"] } },
       "a blank term" => { " " => "nothing" },
-      "a locale YAML read as a boolean" => { "order line" => { "targets" => { false => "ikke" } } }
+      "a locale YAML read as a boolean" => { "order line" => { "targets" => { false => "ikke" } } },
+      "a Symbol entry key" => { "order line" => { targets: { "fr" => "ligne" } } }
     }.each do |description, malformed|
       it "raises Locallingo::Error on #{description}" do
         expect { described_class.validate!(malformed) }.to raise_error(Locallingo::Error, /glossary/)

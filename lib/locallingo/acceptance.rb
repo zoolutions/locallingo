@@ -23,7 +23,7 @@ module Locallingo
 
     def verdict(source_text, translated, patterns:, glossary:, locale:)
       reasons = patterns.empty? ? {} : Placeholders.compare(source_text, translated, patterns).to_h
-      missing = glossary.check(source: source_text, translation: translated, locale:)
+      missing = glossary.check(source: source_text, translation: translated, locale:, ignore: patterns)
       reasons = reasons.merge("glossary" => missing) if missing.any?
       reasons.empty? || reasons
     end

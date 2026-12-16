@@ -116,9 +116,12 @@ module Locallingo
 
       locales_to_process = locale ? [locale] : config.target_locales
       source = load_source_translations
+      # Every locale's state is read before the first provider call, so a
+      # corrupted or duplicated entry stops the run before anything is written.
+      states = locales_to_process.to_h { |target_locale| [target_locale, @state.load(target_locale)] }
 
-      locales_to_process.to_h do |target_locale|
-        [target_locale, translate_locale(source, target_locale, force:, force_keys:, include_manual:)]
+      states.to_h do |target_locale, locale_state|
+        [target_locale, translate_locale(source, target_locale, locale_state, force:, force_keys:, include_manual:)]
       end
     end
 
@@ -263,12 +266,11 @@ module Locallingo
       raise Error, "accept-edits: key(s) not found in any target locale: #{missing.join(", ")}"
     end
 
-    def translate_locale(source, target_locale, force:, force_keys:, include_manual:)
+    def translate_locale(source, target_locale, locale_state, force:, force_keys:, include_manual:)
       log("Processing #{target_locale}...")
       @rejections[target_locale] = {}
 
       target = load_locale_translations(target_locale)
-      locale_state = @state.load(target_locale)
       exceptions = load_exceptions(target_locale)
 
       if force_keys.any? && !force
