@@ -108,8 +108,8 @@ A glossary value is a hint the prompt shows the model, as before. A mapping
 with `targets` also names the exact term per locale, and enforces it: when a
 source text contains the term (whole words, case-insensitive), its translation
 must contain that locale's target (case-insensitive substring, so inflected and
-compound forms such as `Bestellpositionen` pass). A value without it is
-re-requested in the omitted-key rounds, then reported as failed and not
+compound forms such as `Bestellpositionen` pass). A translation missing that
+target is re-requested in the omitted-key rounds, then reported as failed and not
 written: `lingo translate` prints `- de: orders.add (glossary: order line)`,
 and `Translator::Result#rejections` holds `{ "orders.add" => { "glossary" =>
 ["order line"] } }`. Only the target for the locale being translated is put in

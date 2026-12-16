@@ -93,9 +93,10 @@ class Views::Docs::Pages::Validators < DocsUI::Page
       md <<~'MD'
         Lists the `.i18n-state/` files, source locale included, that are not in
         canonical form: keys sorted, every key in its own namespace's file,
-        pretty-printed with a trailing newline. A save leaves such a file alone
-        while its content is unchanged, so it stays non-canonical until
-        `lingo normalize` rewrites it. On by default and in both strict tiers, so
+        pretty-printed with a trailing newline. A save leaves an out-of-order
+        file alone while its content is unchanged, so it stays non-canonical
+        until `lingo normalize` rewrites it; a key in another namespace's file
+        moves to its own on the next save. On by default and in both strict tiers, so
         CI can require normalized state.
       MD
     end

@@ -121,7 +121,7 @@ class Views::Docs::Pages::Commands < DocsUI::Page
         its own. Other commands rewrite a state file only when its content
         changes, so run this once after a hand edit or a merge, or when
         `validate` reports `state_format`. `--dry-run` lists the files it would
-        rewrite.
+        rewrite or remove.
       MD
     end
   end

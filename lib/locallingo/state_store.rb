@@ -39,17 +39,7 @@ module Locallingo
     # A key found in two files raises: picking one would silently drop the
     # other's hashes and manual flag.
     def load(locale)
-      combined = {}
-      origins = {}
-      read_files(locale).each do |file, keys|
-        keys.each do |key, value|
-          raise_duplicate(key, origins[key], file) if origins.key?(key)
-
-          origins[key] = file
-          combined[key] = value
-        end
-      end
-      combined
+      read_files(locale).values.reduce({}, :merge)
     end
 
     # Save a locale's state, split back into per-namespace files. A file whose
@@ -57,6 +47,8 @@ module Locallingo
     # unrelated namespaces never churn in diffs. Namespace files that no longer
     # have keys are removed. Returns the keys moved out of another namespace's
     # file, as `[key, from basename, to basename]`.
+    #
+    # A key found in two files raises before anything is written, as in #load.
     def save(locale, locale_state)
       existing = read_files(locale)
       wanted = by_file(locale, locale_state)
@@ -95,9 +87,20 @@ module Locallingo
 
     def file_for(locale, key) = File.join(state_dir, "#{key.split(".").first}.#{locale}.json")
 
-    # `{ file => parsed keys }` for every state file of +locale+.
+    # `{ file => parsed keys }` for every state file of +locale+. A key found
+    # in two files raises: picking one would silently drop the other's hashes
+    # and manual flag.
     def read_files(locale)
-      state_files(locale).to_h { |file| [file, read(file)] }
+      files = state_files(locale).to_h { |file| [file, read(file)] }
+      origins = {}
+      files.each do |file, keys|
+        keys.each_key do |key|
+          raise_duplicate(key, origins[key], file) if origins.key?(key)
+
+          origins[key] = file
+        end
+      end
+      files
     end
 
     def read(file)

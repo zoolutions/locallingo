@@ -213,7 +213,8 @@ RSpec.describe Locallingo::CLI do
 
         out, = run_cli(root, %w[sync --dry-run])
 
-        expect(out).to include("  - de: greeting.gone", "Would prune 1 state entry", "(dry run - no changes made)")
+        expect(out).to include("  - de: greeting.gone", "(dry run - no changes made)")
+        expect(out.lines.last.strip).to eq("Would prune 1 state entry")
         expect(read_state(root, "greeting.de.json").keys).to eq(%w[greeting.gone greeting.hi])
       end
     end

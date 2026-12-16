@@ -44,7 +44,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - `StateStore#save` leaves a file alone when its parsed content is unchanged
-  (it compared bytes), so a run no longer re-sorts state files of namespaces it
+  (before, any byte difference rewrote it), so a run no longer re-sorts state files of namespaces it
   did not touch. It returns the keys it moved out of another namespace's file.
   (#46)
 - A state key found in two files of one locale raises `Locallingo::Error`
@@ -60,7 +60,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   write (it was the state on disk). It computes every locale before writing
   any. (#46)
 - A non-String glossary term (a YAML key such as `no:` read as a boolean)
-  raises `Locallingo::Error`; quote it. (#46)
+  raises `Locallingo::Error`; quote it. So does a glossary value that is
+  neither a String nor a mapping, an empty `term:` included. (#46)
 
 ## [0.6.0] - 2026-10-15
 

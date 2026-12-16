@@ -118,6 +118,21 @@ RSpec.describe Locallingo::StateStore do
     end
   end
 
+  describe "#save with a key in more than one file" do
+    it "raises naming the key and both files, and writes nothing" do
+      Dir.mktmpdir("locallingo-state") do |dir|
+        write_raw(dir, "alpha.fr.json", "alpha.a" => { "source_hash" => "00000001" })
+        write_raw(dir, "beta.fr.json", "beta.a" => { "source_hash" => "0000000b" },
+                                       "alpha.a" => { "source_hash" => "ffffffff" })
+        before = Dir.glob(File.join(dir, "*")).to_h { |f| [f, File.read(f)] }
+
+        expect { described_class.new(dir).save("fr", "alpha.a" => { "source_hash" => "2" }) }
+          .to raise_error(Locallingo::Error, /alpha\.a.*alpha\.fr\.json and beta\.fr\.json/)
+        expect(Dir.glob(File.join(dir, "*")).to_h { |f| [f, File.read(f)] }).to eq(before)
+      end
+    end
+  end
+
   describe "#load with a key in more than one file" do
     it "raises naming the key and both files" do
       Dir.mktmpdir("locallingo-state") do |dir|

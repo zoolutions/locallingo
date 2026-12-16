@@ -69,7 +69,11 @@ module Locallingo
           raise Error, "glossary: a term must be a non-blank String (quote it in YAML), got #{term.inspect}"
         end
 
-        validate_entry!(term, value) if value.is_a?(Hash)
+        next validate_entry!(term, value) if value.is_a?(Hash)
+        next if value.is_a?(String)
+
+        raise Error, "glossary: #{term.inspect} must map to a hint (a String) or a mapping with " \
+                     "meaning and/or targets, got #{value.inspect}"
       end
       entries
     end

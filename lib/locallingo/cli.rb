@@ -264,8 +264,8 @@ module Locallingo
       puts "\nState directory: #{config.state_dir}"
       result.state.each { |locale, locale_state| puts "  #{locale}: #{locale_state.keys.size} keys" }
       puts "Total tracked keys: #{total}"
-      report_pruned(result.pruned, dry_run: options[:dry_run])
       puts "(dry run - no changes made)" if options[:dry_run]
+      report_pruned(result.pruned, dry_run: options[:dry_run])
     end
 
     def report_pruned(pruned, dry_run:)

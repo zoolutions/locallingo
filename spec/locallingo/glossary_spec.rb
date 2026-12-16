@@ -228,6 +228,8 @@ RSpec.describe Locallingo::Glossary do
       "a non-String target" => { "order line" => { "targets" => { "fr" => 3 } } },
       "a non-String meaning" => { "order line" => { "meaning" => ["x"] } },
       "a blank term" => { " " => "nothing" },
+      "a hint that is neither a String nor a mapping" => { "order line" => 3 },
+      "an empty hint (YAML `term:`)" => { "order line" => nil },
       "a locale YAML read as a boolean" => { "order line" => { "targets" => { false => "ikke" } } },
       "a Symbol entry key" => { "order line" => { targets: { "fr" => "ligne" } } },
       "a target holding markup" => { "Acme" => { "targets" => { "fr" => "<b>Acme</b>" } } },
