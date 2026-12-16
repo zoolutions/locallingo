@@ -27,8 +27,10 @@ module Locallingo
       /%<[^>]*>[[:alpha:]]?/, # %<name>s
       /<[^<>]*>/, # an HTML tag
       /\]\([^)]*\)/, # a Markdown link target
-      %r{\b[[:alpha:]][[:alnum:]+.-]*://[^[:space:]]+}, # a URL
-      /[^[:space:]@<>()\[\]]+@[^[:space:]@<>()\[\]]+\.[[:alpha:]]{2,}/ # an email address
+      # URLs and email addresses are ASCII-bounded, so they stop at text in a
+      # script written without spaces (`请访问https://acme.com查看`).
+      %r{[A-Za-z][A-Za-z0-9+.-]*://[\x21-\x7E]+}, # a URL
+      /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/ # an email address
     ].freeze
 
     # Raises Locallingo::Error on a malformed glossary; returns +entries+.
@@ -47,6 +49,11 @@ module Locallingo
     end
 
     def self.validate_entry!(term, entry)
+      if entry.key?("targets") && MARKUP.any? { |pattern| term.match?(pattern) }
+        raise Error, "glossary: #{term.inspect} has targets but holds a tag, placeholder, URL or email, " \
+                     "which the check never reads; make it a hint (a String) or a plain-text term"
+      end
+
       unknown = entry.keys - ENTRY_KEYS
       if unknown.any?
         raise Error, "glossary: #{term.inspect} has unknown key(s) #{unknown.map(&:inspect).join(", ")} " \
@@ -101,16 +108,21 @@ module Locallingo
 
     # The terms whose target for +locale+ is missing from +translation+ although
     # +source+ uses the term; [] when every target is present. MARKUP and the
-    # matches of +ignore+ (Regexps) are left out of both. In the translation a
-    # removed tag reads as a space or as nothing (`Bestell<wbr>position`).
+    # matches of +ignore+ (Regexps) are left out of both. A removed tag may
+    # stand for a space (`<br>`) or for nothing (`<wbr>`), so the translation
+    # also passes when the target, spaces dropped, is in it with every tag and
+    # space dropped (`ligne<br>de com<wbr>mande`).
     def check(source:, translation:, locale:, ignore: [])
       patterns = MARKUP + Array(ignore)
       source_text = self.class.fold(without(source, patterns, " "))
-      translated = [" ", ""].map { |gap| self.class.fold(without(translation, patterns, gap)) }
+      spaced = self.class.fold(without(translation, patterns, " "))
+      compact = spaced.delete(" ")
 
       targets_for(locale).filter_map do |term, target|
         folded = self.class.fold(target)
-        term if uses?(source_text, term) && translated.none? { |text| text.include?(folded) }
+        next unless uses?(source_text, term)
+
+        term unless spaced.include?(folded) || compact.include?(folded.delete(" "))
       end
     end
 

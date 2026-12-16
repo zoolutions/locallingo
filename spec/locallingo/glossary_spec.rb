@@ -74,8 +74,22 @@ RSpec.describe Locallingo::Glossary do
                             locale: "fr")).to eq(["account"])
     end
 
-    it "finds a target split by an inline tag such as <wbr>" do
+    it "keeps text that touches a URL or an email address in a script written without spaces" do
+      glossary = described_class.new("account" => { "targets" => { "zh" => "账户", "ja" => "アカウント" } })
+
+      expect(glossary.check(source: "Visit https://acme.com to see your account",
+                            translation: "请访问https://acme.com查看您的账户", locale: "zh")).to eq([])
+      expect(glossary.check(source: "Mail help@acme.com about your account",
+                            translation: "有关账户的问题请发邮件至help@acme.com获取帮助", locale: "zh")).to eq([])
+      expect(glossary.check(source: "Your account: see https://acme.com/help",
+                            translation: "アカウントについてはhttps://acme.com/helpをご覧ください", locale: "ja")).to eq([])
+      expect(glossary.check(source: "Your account: see https://acme.com/help",
+                            translation: "詳しくはhttps://acme.com/helpをご覧ください", locale: "ja")).to eq(["account"])
+    end
+
+    it "finds a target split by inline tags, whether a tag stands for a space or for nothing" do
       expect(glossary.check(source: "Order line", translation: "Bestell<wbr>position", locale: "de")).to eq([])
+      expect(glossary.check(source: "Order line", translation: "ligne<br>de com<wbr>mande", locale: "fr")).to eq([])
     end
 
     it "ignores the matches of the given patterns too" do
@@ -132,6 +146,10 @@ RSpec.describe Locallingo::Glossary do
       expect(described_class.validate!(entries)).to equal(entries)
     end
 
+    it "accepts a hint-only term holding markup, which is never enforced" do
+      expect(described_class.validate!("support@acme.com" => "our help desk address")).to be_a(Hash)
+    end
+
     it "accepts nil as an empty glossary" do
       expect(described_class.new(nil).prompt_lines("fr")).to eq([])
     end
@@ -147,7 +165,8 @@ RSpec.describe Locallingo::Glossary do
       "a locale YAML read as a boolean" => { "order line" => { "targets" => { false => "ikke" } } },
       "a Symbol entry key" => { "order line" => { targets: { "fr" => "ligne" } } },
       "a target holding markup" => { "Acme" => { "targets" => { "fr" => "<b>Acme</b>" } } },
-      "a target holding a placeholder" => { "name" => { "targets" => { "fr" => "%{name}" } } }
+      "a target holding a placeholder" => { "name" => { "targets" => { "fr" => "%{name}" } } },
+      "an enforced term holding an email address" => { "support@acme.com" => { "targets" => { "fr" => "support" } } }
     }.each do |description, malformed|
       it "raises Locallingo::Error on #{description}" do
         expect { described_class.validate!(malformed) }.to raise_error(Locallingo::Error, /glossary/)
