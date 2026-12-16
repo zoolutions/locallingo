@@ -90,6 +90,25 @@ RSpec.describe Locallingo::Glossary do
     it "finds a target split by inline tags, whether a tag stands for a space or for nothing" do
       expect(glossary.check(source: "Order line", translation: "Bestell<wbr>position", locale: "de")).to eq([])
       expect(glossary.check(source: "Order line", translation: "ligne<br>de com<wbr>mande", locale: "fr")).to eq([])
+      expect(glossary.check(source: "Order line", translation: "une <b>ligne</b> de commande", locale: "fr")).to eq([])
+    end
+
+    it "never joins the words of the translation to find a target" do
+      glossary = described_class.new("sound" => { "targets" => { "fr" => "son" } },
+                                     "account" => { "targets" => { "de" => "Konto" } })
+
+      expect(glossary.check(source: "Sound settings", translation: "Ils ont modifié les réglages audio", locale: "fr"))
+        .to eq(["sound"])
+      expect(glossary.check(source: "Your account", translation: "Ihr Balkon to go", locale: "de")).to eq(["account"])
+      expect(described_class.new(entries).check(source: "Order line", translation: "ligne de comman de", locale: "fr"))
+        .to eq(["order line"])
+    end
+
+    it "strips a URL whose path holds non-ASCII Latin letters" do
+      glossary = described_class.new("account" => { "targets" => { "fr" => "compte" } })
+
+      expect(glossary.check(source: "See https://acme.com/café/account", translation: "Voir https://acme.com/café/account",
+                            locale: "fr")).to eq([])
     end
 
     it "ignores the matches of the given patterns too" do

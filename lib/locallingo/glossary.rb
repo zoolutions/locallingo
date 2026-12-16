@@ -20,6 +20,10 @@ module Locallingo
   class Glossary
     ENTRY_KEYS = %w[meaning targets].freeze
 
+    # What removed markup leaves in a translation: not a space, so the words
+    # the translation separates stay apart. fold keeps it.
+    GAP = "\u0001"
+
     # Code, not text: a term inside one of these is not the term, so neither
     # side of a match reads them.
     MARKUP = [
@@ -27,9 +31,10 @@ module Locallingo
       /%<[^>]*>[[:alpha:]]?/, # %<name>s
       /<[^<>]*>/, # an HTML tag
       /\]\([^)]*\)/, # a Markdown link target
-      # URLs and email addresses are ASCII-bounded, so they stop at text in a
-      # script written without spaces (`请访问https://acme.com查看`).
-      %r{[A-Za-z][A-Za-z0-9+.-]*://[\x21-\x7E]+}, # a URL
+      # URLs and email addresses are bounded to ASCII (and Latin letters in a
+      # URL's path), so they stop at text in a script written without spaces
+      # (`请访问https://acme.com查看`).
+      %r{[A-Za-z][A-Za-z0-9+.-]*://[\x21-\x7E\p{Latin}]+}, # a URL
       /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/ # an email address
     ].freeze
 
@@ -108,21 +113,17 @@ module Locallingo
 
     # The terms whose target for +locale+ is missing from +translation+ although
     # +source+ uses the term; [] when every target is present. MARKUP and the
-    # matches of +ignore+ (Regexps) are left out of both. A removed tag may
-    # stand for a space (`<br>`) or for nothing (`<wbr>`), so the translation
-    # also passes when the target, spaces dropped, is in it with every tag and
-    # space dropped (`ligne<br>de com<wbr>mande`).
+    # matches of +ignore+ (Regexps) are left out of both. Where the translation
+    # lost markup, the target may run across the gap, as a space (`<br>`) or as
+    # nothing (`<wbr>`): `ligne<br>de com<wbr>mande` holds `ligne de commande`.
+    # Words the translation itself separates are never joined.
     def check(source:, translation:, locale:, ignore: [])
       patterns = MARKUP + Array(ignore)
       source_text = self.class.fold(without(source, patterns, " "))
-      spaced = self.class.fold(without(translation, patterns, " "))
-      compact = spaced.delete(" ")
+      translated = self.class.fold(without(translation, patterns, GAP))
 
       targets_for(locale).filter_map do |term, target|
-        folded = self.class.fold(target)
-        next unless uses?(source_text, term)
-
-        term unless spaced.include?(folded) || compact.include?(folded.delete(" "))
+        term if uses?(source_text, term) && !translated.match?(across_gaps(target))
       end
     end
 
@@ -142,6 +143,13 @@ module Locallingo
     private
 
     def without(text, patterns, gap) = patterns.reduce(text.to_s) { |rest, pattern| rest.gsub(pattern, gap) }
+
+    # The folded target as a pattern that allows a GAP between any two of its
+    # characters, and a GAP for any of its spaces.
+    def across_gaps(target)
+      parts = self.class.fold(target).chars.map { |char| char == " " ? "[ #{GAP}]+" : Regexp.escape(char) }
+      Regexp.new(parts.join("#{GAP}*"))
+    end
 
     def uses?(source_text, term)
       source_text.match?(/(?<![[:word:]])#{Regexp.escape(self.class.fold(term))}(?![[:word:]])/)
