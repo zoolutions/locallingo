@@ -141,11 +141,18 @@ RSpec.describe Locallingo::Glossary do
                             locale: "fr")).to eq([])
     end
 
+    it "reads the given patterns on the raw text of both sides, before tags go" do
+      glossary = described_class.new("sound" => { "targets" => { "fr" => "son" } })
+
+      expect(glossary.check(source: "Press <code>sound</code>", translation: "Appuyez sur <code>sound</code>",
+                            locale: "fr", ignore: [%r{<code>.*?</code>}])).to eq([])
+    end
+
     it "reads a placeholder as a word of its own, so it never joins the words around it" do
       glossary = described_class.new("sound" => { "targets" => { "fr" => "son" } })
 
       expect(glossary.check(source: "Sound %<x>s", translation: "nos%<x>sondes", locale: "fr")).to eq(["sound"])
-      expect(glossary.check(source: "Sound %<x>.2f", translation: "nos%<x>.2fondes", locale: "fr")).to eq(["sound"])
+      expect(glossary.check(source: "Sound %<x>.2s", translation: "nos%<x>.2sondes", locale: "fr")).to eq(["sound"])
       expect(glossary.check(source: "Sound %{x}", translation: "nos%{x}ondes", locale: "fr")).to eq(["sound"])
       expect(glossary.check(source: "Sound {{x}}", translation: "nos{{x}}ondes", locale: "fr",
                             ignore: [/\{\{[^}]*\}\}/])).to eq(["sound"])

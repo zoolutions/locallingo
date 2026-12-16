@@ -36,7 +36,7 @@ module Locallingo
     ].freeze
     BREAKS = %r{</?(?:#{BREAK_TAGS.join("|")})(?=[\s/>])[^<>]*>}i
 
-    # A Kernel#format placeholder, flags and width included (`%<x>.2f`).
+    # A Kernel#format placeholder, with what follows its name (`%<x>.2f`).
     # `50%<br>` reads the same, so one after a number (and an optional space)
     # is a percent sign and a tag, and in a translation only the placeholders
     # its source holds are taken as one.
@@ -142,7 +142,7 @@ module Locallingo
     # translation separates are never joined.
     def check(source:, translation:, locale:, ignore: [])
       ignore = Array(ignore)
-      source_text = self.class.fold(without(source, [FORMAT_PLACEHOLDER, *MARKUP, *ignore], " "))
+      source_text = self.class.fold(without(source, [*ignore, FORMAT_PLACEHOLDER, *MARKUP], " "))
       translated = self.class.fold(without(translation_text(source, translation, ignore), MARKUP, GAP))
 
       targets_for(locale).filter_map do |term, target|
@@ -165,14 +165,15 @@ module Locallingo
 
     private
 
-    # The translation with its source's format placeholders, its `%{name}`
-    # interpolations, the matches of +ignore+ and its line-breaking tags as
-    # spaces (a placeholder stands for a value: a word of its own), before
-    # MARKUP leaves its GAPs.
+    # The translation with the matches of +ignore+ (read on the raw text, as
+    # in the source), its source's format placeholders, its `%{name}`
+    # interpolations and its line-breaking tags as spaces (a placeholder
+    # stands for a value: a word of its own), before MARKUP leaves its GAPs.
     def translation_text(source, translation, ignore)
-      placeholders = source.to_s.scan(FORMAT_PLACEHOLDER).uniq
-      text = placeholders.reduce(translation.to_s) { |rest, token| rest.gsub(token, " ") }
-      without(text, [INTERPOLATION, *ignore], " ").gsub(BREAKS, " ")
+      text = without(translation, ignore, " ")
+      placeholders = without(source, ignore, " ").scan(FORMAT_PLACEHOLDER).uniq
+      text = placeholders.reduce(text) { |rest, token| rest.gsub(token, " ") }
+      text.gsub(INTERPOLATION, " ").gsub(BREAKS, " ")
     end
 
     def without(text, patterns, gap) = patterns.reduce(text.to_s) { |rest, pattern| rest.gsub(pattern, gap) }

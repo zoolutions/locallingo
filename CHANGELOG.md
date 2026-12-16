@@ -31,7 +31,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   being translated only. Placeholders, HTML tags, link targets, URLs and email
   addresses are left out of the match, so an enforced term and its targets
   must be plain text (a malformed entry raises `Locallingo::Error`). In the
-  translation a line-breaking or block tag separates words, and a target may
+  translation a placeholder or a line-breaking or block tag separates words, and a target may
   run across any other tag (`Bestell<wbr>position`).
   A String value is a hint, as before.
   `Locallingo::Glossary` is the check. (#46)
