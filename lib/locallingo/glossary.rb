@@ -26,20 +26,24 @@ module Locallingo
 
     # Line-breaking and block tags separate words; any other tag (`<b>`,
     # `<wbr>`, `<span>`) may sit inside one, so only its removal leaves a GAP.
-    # A `%<p>s` placeholder is not a tag (MARKUP removes it), and `<p-x>` is
-    # a custom element, not `<p>`.
+    # Replaced elements (`<img>`, `<button>`) separate words too. `<p-x>` is a
+    # custom element, not `<p>`.
     BREAK_TAGS = %w[
       br p div li ul ol dl dt dd h1 h2 h3 h4 h5 h6 tr td th thead tbody tfoot table caption hr blockquote pre
       section article header footer nav aside main form fieldset legend figure figcaption details summary
-      address dialog menu option optgroup select img
+      address dialog menu option optgroup select img picture video audio iframe svg canvas object embed
+      button label input textarea
     ].freeze
-    BREAKS = %r{(?<!%)</?(?:#{BREAK_TAGS.join("|")})(?=[\s/>])[^<>]*>}i
+    BREAKS = %r{</?(?:#{BREAK_TAGS.join("|")})(?=[\s/>])[^<>]*>}i
+
+    # A Kernel#format placeholder. `50%<br>` reads the same, so in a
+    # translation only the placeholders its source holds are taken as one.
+    FORMAT_PLACEHOLDER = /%<[^>]*>[[:alpha:]]?/
 
     # Code, not text: a term inside one of these is not the term, so neither
     # side of a match reads them.
     MARKUP = [
       /%\{[^}]*\}/, # %{name}
-      /%<[^>]*>[[:alpha:]]?/, # %<name>s
       /<[^<>]*>/, # an HTML tag
       /\]\([^)]*\)/, # a Markdown link target
       # URLs and email addresses are bounded to ASCII (and Latin letters in a
@@ -48,6 +52,9 @@ module Locallingo
       %r{[A-Za-z][A-Za-z0-9+.-]*://[\x21-\x7E\p{Latin}]+}, # a URL
       /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/ # an email address
     ].freeze
+
+    # Everything a term or target with `targets` must not hold.
+    CODE = [FORMAT_PLACEHOLDER, *MARKUP].freeze
 
     # Raises Locallingo::Error on a malformed glossary; returns +entries+.
     def self.validate!(entries)
@@ -65,7 +72,7 @@ module Locallingo
     end
 
     def self.validate_entry!(term, entry)
-      if entry.key?("targets") && MARKUP.any? { |pattern| term.match?(pattern) }
+      if entry.key?("targets") && CODE.any? { |pattern| term.match?(pattern) }
         raise Error, "glossary: #{term.inspect} has targets but holds a tag, placeholder, URL or email, " \
                      "which the check never reads; make it a hint (a String) or a plain-text term"
       end
@@ -93,7 +100,7 @@ module Locallingo
           raise Error, "glossary: #{term.inspect} target for #{locale} must be a non-blank String, " \
                        "got #{target.inspect}"
         end
-        next unless MARKUP.any? { |pattern| target.match?(pattern) }
+        next unless CODE.any? { |pattern| target.match?(pattern) }
 
         raise Error, "glossary: #{term.inspect} target for #{locale} must be plain text " \
                      "(no tag, placeholder, URL or email), got #{target.inspect}"
@@ -123,16 +130,17 @@ module Locallingo
     end
 
     # The terms whose target for +locale+ is missing from +translation+ although
-    # +source+ uses the term; [] when every target is present. MARKUP and the
-    # matches of +ignore+ (Regexps) are left out of both. A line-breaking or
+    # +source+ uses the term; [] when every target is present. MARKUP, the
+    # matches of +ignore+ (Regexps) and the source's format placeholders are
+    # left out of both. A line-breaking or
     # block tag in the translation reads as a space (BREAKS); where other
     # markup was removed, the target may run across the gap, as a space or as
     # nothing: `ligne<br>de com<wbr>mande` holds `ligne de commande`. Words the
     # translation separates are never joined.
     def check(source:, translation:, locale:, ignore: [])
       patterns = MARKUP + Array(ignore)
-      source_text = self.class.fold(without(source, patterns, " "))
-      translated = self.class.fold(without(translation.to_s.gsub(BREAKS, " "), patterns, GAP))
+      source_text = self.class.fold(without(source, [FORMAT_PLACEHOLDER, *patterns], " "))
+      translated = self.class.fold(without(translation_text(source, translation), patterns, GAP))
 
       targets_for(locale).filter_map do |term, target|
         term if uses?(source_text, term) && !translated.match?(across_gaps(target))
@@ -153,6 +161,14 @@ module Locallingo
     end
 
     private
+
+    # The translation with its source's format placeholders as GAPs and its
+    # line-breaking tags as spaces, before MARKUP goes.
+    def translation_text(source, translation)
+      placeholders = source.to_s.scan(FORMAT_PLACEHOLDER).uniq
+      text = placeholders.reduce(translation.to_s) { |rest, token| rest.gsub(token, GAP) }
+      text.gsub(BREAKS, " ")
+    end
 
     def without(text, patterns, gap) = patterns.reduce(text.to_s) { |rest, pattern| rest.gsub(pattern, gap) }
 
