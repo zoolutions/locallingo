@@ -223,8 +223,8 @@ RSpec.describe Locallingo::Configuration do
     it "returns the configured symbols per tier" do
       with_app(locales: {}, config: {}) do |root|
         config = config_for(root)
-        expect(config.strict_types(:strict)).to eq(%i[missing outdated state_format])
-        expect(config.strict_types(:strict_all)).to eq(%i[missing outdated duplicate_value state_format])
+        expect(config.strict_types(:strict)).to eq(%i[missing outdated state_format state_drift])
+        expect(config.strict_types(:strict_all)).to eq(%i[missing outdated duplicate_value state_format state_drift])
       end
     end
   end

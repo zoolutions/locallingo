@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The five validators, their violation types, and when to enable each.
+# The six validators, their violation types, and when to enable each.
 class Views::Docs::Pages::Validators < DocsUI::Page
   title "Validators"
   eyebrow "Validation & quality"
@@ -14,6 +14,7 @@ class Views::Docs::Pages::Validators < DocsUI::Page
     duplicate_values
     manual_edits
     state_format
+    state_drift
   end
 
   private
@@ -33,6 +34,7 @@ class Views::Docs::Pages::Validators < DocsUI::Page
         | Duplicate values | `duplicate_value` | off |
         | Manual edits | `manual_edit` | off |
         | State format | `state_format` | on |
+        | State drift | `state_drift` | off |
       MD
     end
   end
@@ -91,13 +93,43 @@ class Views::Docs::Pages::Validators < DocsUI::Page
   def state_format
     DocsUI::Section("State format") do
       md <<~'MD'
-        Lists the `.i18n-state/` files, source locale included, that are not in
+        Lists the target locales' `.i18n-state/` files that are not in
         canonical form: keys sorted, every key in its own namespace's file,
         pretty-printed with a trailing newline. A save leaves an out-of-order
         file alone while its content is unchanged, so it stays non-canonical
         until `lingo normalize` rewrites it; a key in another namespace's file
         moves to its own on the next save. On by default and in both strict tiers, so
         CI can require normalized state.
+      MD
+    end
+  end
+
+  def state_drift
+    DocsUI::Section("State drift") do
+      md <<~'MD'
+        Reports state that does not match the locale files:
+
+        - an entry whose key is gone from the locale's files;
+        - a translated key without a complete entry, which `outdated` and
+          `manual_edits` cannot watch;
+        - a state file of the source locale, which keeps no state unless it is also
+          a target.
+
+        `lingo translate` fixes the first two (without credentials when nothing
+        needs translating) and `lingo normalize` the third. The messages never
+        suggest `sync`, because it would also mark outdated translations
+        current.
+
+        Off by default, since a project that never ran it has drift. To adopt
+        it, run both commands once, commit the result, and set
+        `state_drift: true` under `validators:`. The type is in both default
+        strict tiers; a `strict:` list of your own needs it added.
+
+        **Before you fix an untracked key**, think of what its entry held. A
+        deleted entry may have been `manual`, and the baseline `translate`
+        records is not: restore the entry from version control, or protect the
+        value with `accept-edits --key`, which needs `validators.manual_edits`
+        enabled. See [Drift & state](/docs/drift-state).
       MD
     end
   end

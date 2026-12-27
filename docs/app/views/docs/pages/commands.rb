@@ -44,8 +44,14 @@ class Views::Docs::Pages::Commands < DocsUI::Page
           them (their `manual` flag survives the rewrite).
         - `--dry-run` shows the plan without writing.
 
+        It also brings the state of each processed locale in step with its
+        files, whether or not a key needs translating: entries of keys that are
+        gone are pruned, and translated keys without an entry get one. Both are
+        listed by name. Entries it does not retranslate stay as they are.
+        `--force-key` runs skip this and touch only the named keys.
+
         On success it runs the configured `after_translate` hooks. Requires
-        provider credentials.
+        provider credentials when there is a key to translate.
       MD
     end
   end
@@ -97,15 +103,19 @@ class Views::Docs::Pages::Commands < DocsUI::Page
   def sync
     DocsUI::Section("sync") do
       md <<~'MD'
-        Refreshes the `.i18n-state/` drift state from the current locale files —
-        for initial setup on an existing app, or after editing source strings, so
-        `validate` doesn't report spurious "outdated" keys. It updates each key's
-        `source_hash`, backfills a `target_hash` baseline for entries that lack
-        one (hand-added translations), and prunes entries whose keys were
-        removed. An existing `target_hash` and all `manual` flags are always
-        preserved, so hand-edit protection never depends on when sync last ran.
+        Accepts the current source texts: every outdated translation is marked
+        current, without being translated again. Use it after a source edit that
+        needs no new translation, such as a typo fix. **It marks every outdated
+        key**, so check `lingo status` or `--dry-run` first; `--locale de` limits
+        it to one locale.
 
-        It names every entry it prunes (`- de: billing.old_key`) and ends with
+        It also prunes and records entries as `translate` does. Without
+        `--locale` it removes the source locale's state files, as `normalize`
+        does. An existing `target_hash` and all `manual`
+        flags are always preserved.
+
+        It names every key it marks current, records or prunes
+        (`- de: billing.old_key`) and ends with
         the count, in `--dry-run` too. A key found in two state files stops it
         (and every other command that reads state) with an error naming both
         files: keep one entry and rerun.
@@ -120,8 +130,9 @@ class Views::Docs::Pages::Commands < DocsUI::Page
         content: keys sorted, a key stored in another namespace's file moved to
         its own. Other commands rewrite a state file only when its content
         changes, so run this once after a hand edit or a merge, or when
-        `validate` reports `state_format`. `--dry-run` lists the files it would
-        rewrite or remove.
+        `validate` reports `state_format`. It also removes the state files of
+        the source locale, which keeps none unless it is also a target. `--dry-run` lists the files it
+        would rewrite or remove.
       MD
     end
   end

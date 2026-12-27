@@ -72,6 +72,7 @@ class Views::Docs::Pages::ConfigurationReference < DocsUI::Page
         | `validators.duplicate_values` | `false` | Flag non-AR keys duplicating an `activerecord.attributes.*` value |
         | `validators.manual_edits` | `false` | Flag hand-edited target values so they aren't overwritten |
         | `validators.state_format` | `true` | Flag state files not in canonical form (fix: `lingo normalize`) |
+        | `validators.state_drift` | `false` | Flag state that does not match the locale files (fix: `lingo translate`; `lingo normalize` for source-locale files) |
       MD
     end
   end
@@ -83,8 +84,8 @@ class Views::Docs::Pages::ConfigurationReference < DocsUI::Page
 
         | Key | Default | Used by |
         | --- | --- | --- |
-        | `strict.strict` | `[missing, outdated, state_format]` | `validate --strict` |
-        | `strict.strict_all` | `[missing, outdated, duplicate_value, state_format]` | `validate --strict-all` |
+        | `strict.strict` | `[missing, outdated, state_format, state_drift]` | `validate --strict` |
+        | `strict.strict_all` | `[missing, outdated, duplicate_value, state_format, state_drift]` | `validate --strict-all` |
       MD
     end
   end

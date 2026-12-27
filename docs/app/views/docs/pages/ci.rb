@@ -51,6 +51,10 @@ class Views::Docs::Pages::Ci < DocsUI::Page
         duplicate values (and, if enabled, manual edits) — a stricter bar for teams
         that want zero drift. Both tiers are configurable; see the
         [Configuration reference](/docs/configuration-reference).
+
+        Turn on `validators.state_drift` to also fail when `.i18n-state/` does not
+        match the locale files, so nobody inherits another change's leftovers. See
+        [Validators](/docs/validators).
       MD
     end
   end
