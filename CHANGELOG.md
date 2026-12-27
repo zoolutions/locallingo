@@ -33,8 +33,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   exist. (#49)
 - `Manager::SyncResult` has `recorded`, `marked_current` and `removed_files`,
   and its `state` and `pruned` no longer have a key for the source locale. In
-  the result of `Manager#normalize_state!`, the source locale's key lists the
-  files removed, no longer files rewritten. (#49)
+  the result of `Manager#normalize_state!`, the key of a source locale that is
+  not a target lists the files removed, no longer files rewritten. (#49)
 - `translate` needs credentials only when there is a key to translate. (#49)
 
 ### Fixed
