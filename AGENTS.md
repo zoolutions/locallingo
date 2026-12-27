@@ -9,7 +9,7 @@ i18n-tasks — packaged as a gem (ships the `lingo` CLI).
 
 ## Tech Stack
 
-- **Ruby**: >= 3.2 (CI matrix: 3.2, 3.3, 3.4, 4.0; the Ractor canary runs on 4.0 only)
+- **Ruby**: >= 3.2 (CI matrix: 3.2, 3.3, 3.4, 4.0, 4.1; the conformance gate runs on 4.0)
 - **Translation**: RubyLLM (OpenAI, Anthropic, Google, … — provider-agnostic)
 - **i18n plumbing**: i18n-tasks
 - **Testing**: RSpec + SimpleCov
@@ -98,7 +98,7 @@ labels kit (canonical copy in docs-kit): never edit them in place.
 
 - **Verify:** `bundle exec rake` (rspec + rubocop, what CI runs) · `bundle exec rake build` when the gemspec changes; never root rubocop on `docs/`
 - **Specs:** fast loop `bundle exec rspec spec/locallingo/<file>_spec.rb`; full suite `bundle exec rspec`; two worktrees at once: yes (no database or ports)
-- **CI:** required `conformance / Conformance settings`, `conformance / Conformance (Ruby 4.0)` (ruleset `main`); jobs `rake (Ruby 3.2|3.3|3.4|4.0)`, conformance; full suite on the PR; failure report none
+- **CI:** required `conformance / Conformance settings`, `conformance / Conformance (Ruby 4.0)` (ruleset `main`); jobs `rake (Ruby 3.2|3.3|3.4|4.0|4.1)`, conformance; full suite on the PR; failure report none
 - **Review bot:** cubic
 - **Merge:** squash — `gh pr merge <PR> --squash --delete-branch`
 - **PR contract:** `## Summary`, `## Test plan`; labels per Labels above; no screenshot rule

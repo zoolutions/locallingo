@@ -6,6 +6,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Ruby 4.1 is supported and tested in CI.
+
 ## [0.8.0] - 2026-12-27
 
 ### Added
