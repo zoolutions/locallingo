@@ -232,9 +232,10 @@ module Locallingo
 
     def missing_validator = @missing_validator ||= Validators::Missing.new(cli_name:)
     def outdated_validator = @outdated_validator ||= Validators::Outdated.new(cli_name:)
-    def state_drift_validator = @state_drift_validator ||= Validators::StateDrift.new(
-      cli_name:, accept_edits: config.validator_enabled?(:manual_edits)
-    )
+
+    def state_drift_validator
+      Validators::StateDrift.new(cli_name:, accept_edits: config.validator_enabled?(:manual_edits))
+    end
 
     # One per locale: `accept` enforces that locale's glossary targets.
     def batch_translator(locale)
@@ -247,9 +248,7 @@ module Locallingo
 
     def state_format_violations
       validator = Validators::StateFormat.new(cli_name:)
-      config.target_locales.flat_map do |locale|
-        validator.call(files: @state.normalize(locale, dry_run: true), locale:)
-      end
+      config.target_locales.flat_map { |to| validator.call(files: @state.normalize(to, dry_run: true), locale: to) }
     end
 
     def source_state_violations
