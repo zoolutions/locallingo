@@ -90,7 +90,7 @@ RSpec.describe Locallingo::Manager do
     it "reconciles the rest of the locale and lists no key it translated" do
       with_app(config:, locales:) do |root|
         seed(root)
-        write_state(root, "page.de.json", "page.title" => { "source_hash" => "stale000", "target_hash" => "1" })
+        write_state(root, "page.de.json", "page.title" => { "source_hash" => "stale000" })
         stub_llm_chat { |**| { "page.title" => "Neuer Titel" } }
         mgr = manager(root)
 
@@ -178,6 +178,16 @@ RSpec.describe Locallingo::Manager do
           a_hash_including(type: :missing, key: "menu.close",
                            suggestion: a_string_including("--force-key menu.close --include-manual"))
         )
+      end
+    end
+
+    it "is not marked current by sync when it is outdated: there is no translation to accept" do
+      with_app(config:, locales:) do |root|
+        outdated = entry.merge("source_hash" => "stale000")
+        write_state(root, "menu.de.json", "menu.close" => outdated)
+
+        expect(manager(root).sync_state!.marked_current).to eq("de" => [])
+        expect(read_state(root, "menu.de.json").fetch("menu.close")).to eq(outdated)
       end
     end
   end
