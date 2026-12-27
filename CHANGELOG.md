@@ -14,8 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   gone and records a baseline for translated keys that have none, and names
   both. An entry it neither prunes nor retranslates keeps its hashes and
   `manual` flag, and files with nothing to fix are not written. `--force-key` runs touch only the named keys;
-  `--dry-run` lists the changes. `Manager#state_changes` holds them. (#49)
-- The `state_drift` validator (type `state_drift`) reports entries of keys that
+  `--dry-run` lists the changes. `Manager#state_changes` holds them, as
+  `Locallingo::StateReconciler` results. (#49)
+- The `state_drift` validator (`Validators::StateDrift`) reports entries of keys that
   are gone, translated keys without a complete entry, and state files of the
   source locale. Off by default; it is in both default strict tiers, so
   `validators.state_drift: true` turns it on, and a `strict:` list of your own
@@ -31,7 +32,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   files, `state_format` ignores them, and every command works while they still
   exist. (#49)
 - `Manager::SyncResult` has `recorded`, `marked_current` and `removed_files`,
-  and its `state` and `pruned` no longer have a key for the source locale. (#49)
+  and its `state` and `pruned` no longer have a key for the source locale. In
+  the result of `Manager#normalize_state!`, the source locale's key lists the
+  files removed, no longer files rewritten. (#49)
 - `translate` needs credentials only when there is a key to translate. (#49)
 
 ### Fixed
@@ -39,8 +42,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   has the key: without it, the next `translate` filled the value by machine.
   The `missing` message for such a key names the ways out; it said to run
   `translate`, which skips it. (#49)
-- `translate` and `accept-edits` with a source-only locale as `--locale` raise
-  `Locallingo::Error`; `translate` could send the source to be translated into
+- `translate`, and `accept-edits` with `manual_edits` on, raise
+  `Locallingo::Error` for a source-only locale as `--locale`; `translate` could send the source to be translated into
   itself. `sync --locale` was ignored and synced every locale; it now also raises
   for a locale that is not a target. (#49)
 
