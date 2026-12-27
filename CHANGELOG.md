@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
 ### Added
 - `lingo translate` keeps each processed locale's state in step with its files,
   also when nothing needs translating: it prunes the entries of keys that are
