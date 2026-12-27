@@ -687,8 +687,8 @@ RSpec.describe Locallingo::Manager do
 
         result = described_class.new(config: config_for(root)).sync_state!
 
-        expect(result.pruned).to eq("en" => ["greeting.old"], "de" => ["greeting.gone"])
-        expect(result.state.transform_values(&:keys)).to eq("en" => ["greeting.hi"], "de" => ["greeting.hi"])
+        expect(result.pruned).to eq("de" => ["greeting.gone"])
+        expect(result.state.transform_values(&:keys)).to eq("de" => ["greeting.hi"])
         expect(read_state(root, "greeting.de.json").fetch("greeting.hi"))
           .to include("target_hash" => "beefbeef", "manual" => true)
       end
@@ -702,7 +702,7 @@ RSpec.describe Locallingo::Manager do
 
         result = described_class.new(config: config_for(root), dry_run: true).sync_state!
 
-        expect(result.pruned).to eq("en" => ["greeting.old"], "de" => ["greeting.gone"])
+        expect(result.pruned).to eq("de" => ["greeting.gone"])
         expect(result.state["de"].keys).to eq(["greeting.hi"])
         expect(Dir.glob(File.join(state_dir, "*.json")).to_h { |f| [f, File.read(f)] }).to eq(before)
       end
@@ -710,7 +710,7 @@ RSpec.describe Locallingo::Manager do
 
     it "prunes nothing when state matches the files" do
       with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
-        expect(described_class.new(config: config_for(root)).sync_state!.pruned).to eq("en" => [], "de" => [])
+        expect(described_class.new(config: config_for(root)).sync_state!.pruned).to eq("de" => [])
       end
     end
   end
@@ -719,33 +719,33 @@ RSpec.describe Locallingo::Manager do
     let(:locales) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
 
     def seed(root)
-      write_state(root, "greeting.en.json", "greeting.hi" => { "source_hash" => "1" },
+      write_state(root, "greeting.de.json", "greeting.hi" => { "source_hash" => "1", "manual" => true },
                                             "greeting.a" => { "source_hash" => "2" })
-      write_state(root, "greeting.de.json", "greeting.hi" => { "source_hash" => "3", "manual" => true })
+      write_state(root, "page.de.json", "page.a" => { "source_hash" => "3" })
     end
 
-    it "rewrites the non-canonical files of every locale, source included, and keeps their content" do
+    it "rewrites the non-canonical files and keeps their content" do
       with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
         seed(root)
-        before = read_state(root, "greeting.en.json")
+        before = read_state(root, "greeting.de.json")
 
         result = described_class.new(config: config_for(root)).normalize_state!
 
-        expect(result).to eq("en" => ["greeting.en.json"], "de" => [])
-        expect(read_state(root, "greeting.en.json")).to eq(before)
-        expect(read_state(root, "greeting.en.json").keys).to eq(%w[greeting.a greeting.hi])
-        expect(read_state(root, "greeting.de.json")).to eq("greeting.hi" => { "source_hash" => "3", "manual" => true })
+        expect(result).to eq("en" => [], "de" => ["greeting.de.json"])
+        expect(read_state(root, "greeting.de.json")).to eq(before)
+        expect(read_state(root, "greeting.de.json").keys).to eq(%w[greeting.a greeting.hi])
+        expect(read_state(root, "page.de.json")).to eq("page.a" => { "source_hash" => "3" })
       end
     end
 
     it "lists the files without writing on a dry run" do
       with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
         seed(root)
-        raw = File.read(File.join(root, ".i18n-state", "greeting.en.json"))
+        raw = File.read(File.join(root, ".i18n-state", "greeting.de.json"))
 
         expect(described_class.new(config: config_for(root), dry_run: true).normalize_state!)
-          .to eq("en" => ["greeting.en.json"], "de" => [])
-        expect(File.read(File.join(root, ".i18n-state", "greeting.en.json"))).to eq(raw)
+          .to eq("en" => [], "de" => ["greeting.de.json"])
+        expect(File.read(File.join(root, ".i18n-state", "greeting.de.json"))).to eq(raw)
       end
     end
   end
@@ -753,15 +753,15 @@ RSpec.describe Locallingo::Manager do
   describe "#validate with the state_format check" do
     let(:locales) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
 
-    it "reports each non-canonical state file, source locale included, and nothing after normalize" do
+    it "reports each non-canonical state file and nothing after normalize" do
       with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
         described_class.new(config: config_for(root)).sync_state!
-        File.write(File.join(root, ".i18n-state", "greeting.en.json"),
-                   JSON.generate(read_state(root, "greeting.en.json")))
+        File.write(File.join(root, ".i18n-state", "greeting.de.json"),
+                   JSON.generate(read_state(root, "greeting.de.json")))
 
         violations = described_class.new(config: config_for(root)).validate
 
-        expect(violations).to eq([{ type: :state_format, locale: "en", key: "greeting.en.json",
+        expect(violations).to eq([{ type: :state_format, locale: "de", key: "greeting.de.json",
                                     suggestion: "State file is not in canonical form. Run: lingo normalize" }])
 
         described_class.new(config: config_for(root)).normalize_state!
@@ -772,8 +772,8 @@ RSpec.describe Locallingo::Manager do
     it "is skipped when the validator is disabled" do
       with_app(config: { "target_locales" => %w[de], "validators" => { "state_format" => false } }, locales:) do |root|
         described_class.new(config: config_for(root)).sync_state!
-        File.write(File.join(root, ".i18n-state", "greeting.en.json"),
-                   JSON.generate(read_state(root, "greeting.en.json")))
+        File.write(File.join(root, ".i18n-state", "greeting.de.json"),
+                   JSON.generate(read_state(root, "greeting.de.json")))
 
         expect(described_class.new(config: config_for(root)).validate.map do |v|
           v[:type]

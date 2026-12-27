@@ -6,6 +6,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `lingo translate` keeps each processed locale's state in step with its files,
+  also when nothing needs translating: it prunes the entries of keys that are
+  gone and records a baseline for translated keys that have none, and names
+  both. An existing hash or `manual` flag is never changed, and files with
+  nothing to fix are not written. `--force-key` runs touch only the named keys;
+  `--dry-run` lists the changes. `Manager#state_changes` holds them. (#49)
+- The `state_drift` validator (type `state_drift`) reports entries of keys that
+  are gone, translated keys without a complete entry, and state files of the
+  source locale. Off by default; it is in both default strict tiers, so
+  `validators.state_drift: true` turns it on, and a `strict:` list of your own
+  needs it added. (#49)
+- `lingo sync` names every outdated translation it marks current (it did so
+  silently), every baseline it records and every file it removes, and takes
+  `--locale`. (#49)
+
+### Changed
+- The source locale keeps no state: nothing read it. `sync` no longer writes
+  it, `sync` and `normalize` delete the existing `<namespace>.<source>.json`
+  files, `state_format` ignores them, and every command works while they still
+  exist. (#49)
+- `Manager::SyncResult` has `recorded`, `marked_current` and `removed_files`,
+  and its `state` and `pruned` no longer have a key for the source locale. (#49)
+- `translate` needs credentials only when there is a key to translate. (#49)
+
+### Fixed
+- `sync` keeps a `manual` entry whose value was removed while the source still
+  has the key: without it, the next `translate` filled the value by machine.
+  The `missing` message for such a key names the ways out; it said to run
+  `translate`, which skips it. (#49)
+- `translate` and `accept-edits` with the source locale as `--locale` raise
+  `Locallingo::Error`; `translate` could send the source to be translated into
+  itself. `sync --locale` was ignored and synced every locale. (#49)
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

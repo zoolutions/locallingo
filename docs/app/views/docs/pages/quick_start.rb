@@ -77,9 +77,9 @@ class Views::Docs::Pages::QuickStart < DocsUI::Page
   def keep_in_sync
     DocsUI::Section("Keep the state honest") do
       md <<~'MD'
-        If you hand-edit locale files (or set up locallingo on an existing app),
-        rebuild the drift state from the current translations so nothing reads as
-        spuriously outdated:
+        `lingo translate` keeps the drift state in step with the locale files.
+        Setting up locallingo on an existing app, or after a source edit that
+        needs no new translation, record the current translations as up to date:
       MD
       DocsUI::Code(<<~'BASH', filename: "shell")
         bin/lingo sync

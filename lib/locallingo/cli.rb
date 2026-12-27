@@ -178,6 +178,8 @@ module Locallingo
         puts "📝 Running post-translate hooks..."
         mgr.run_after_translate_hooks
       end
+      report_state_changes(mgr.state_changes, dry_run: options[:dry_run],
+                                              hint: config.validator_enabled?(:manual_edits))
       report_translated(failed, mgr.rejections, dry_run: options[:dry_run])
     end
 
@@ -196,6 +198,33 @@ module Locallingo
       end
       puts "(dry run - no changes made)" if dry_run
       exit 1 if count.positive? && !dry_run
+    end
+
+    # Names every entry the run pruned or recorded: a pruned or missing entry
+    # may have carried a manual flag, which nothing else would tell.
+    def report_state_changes(changes, dry_run:, hint: false)
+      report_recorded(changes, dry_run:, hint:) if changes.values.any? { |change| change.recorded.any? }
+      report_pruned(changes, dry_run:) if changes.values.any? { |change| change.pruned.any? }
+    end
+
+    def report_recorded(changes, dry_run:, hint: false)
+      count = print_keys(changes.transform_values(&:recorded))
+      puts "#{dry_run ? "Would record" : "Recorded"} #{count} untracked #{count == 1 ? "translation" : "translations"}"
+      return unless hint && count.positive?
+
+      puts "  A recorded translation is not manual. Protect a hand-written one: #{CLI_NAME} accept-edits --key KEY"
+    end
+
+    def report_marked_current(keys, dry_run:)
+      count = print_keys(keys)
+      puts "#{dry_run ? "Would mark" : "Marked"} #{count} outdated " \
+           "#{count == 1 ? "translation" : "translations"} current"
+    end
+
+    # Prints one line per key and returns how many there were.
+    def print_keys(keys_by_locale)
+      keys_by_locale.each { |locale, keys| keys.each { |key| puts "  - #{locale}: #{key}" } }
+      keys_by_locale.values.sum(&:size)
     end
 
     def glossary_note(reasons)
@@ -259,26 +288,45 @@ module Locallingo
     def cmd_sync(config, options)
       mgr = manager(config, options)
       puts(options[:dry_run] ? "🔍 Would sync state file..." : "🔄 Syncing state file with current translations...")
-      result = mgr.sync_state!
+      result = mgr.sync_state!(locale: options[:locale])
       total = result.state.values.sum { |locale_state| locale_state.keys.size }
       puts "\nState directory: #{config.state_dir}"
       result.state.each { |locale, locale_state| puts "  #{locale}: #{locale_state.keys.size} keys" }
       puts "Total tracked keys: #{total}"
       puts "(dry run - no changes made)" if options[:dry_run]
-      report_pruned(result.pruned, dry_run: options[:dry_run])
+      report_removed_files(result.removed_files, dry_run: options[:dry_run])
+      report_marked_current(result.marked_current, dry_run: options[:dry_run])
+      report_recorded(mgr.state_changes, dry_run: options[:dry_run], hint: config.validator_enabled?(:manual_edits))
+      report_pruned(mgr.state_changes, dry_run: options[:dry_run])
     end
 
-    def report_pruned(pruned, dry_run:)
-      count = pruned.values.sum(&:size)
-      pruned.each { |locale, keys| keys.each { |key| puts "  - #{locale}: #{key}" } }
+    def report_removed_files(files, dry_run:)
+      return if files.empty?
+
+      files.each { |file| puts "  - #{file}" }
+      puts "#{dry_run ? "Would remove" : "Removed"} #{files.size} source-locale state " \
+           "#{files.size == 1 ? "file" : "files"} (the source locale keeps no state)"
+    end
+
+    def report_pruned(changes, dry_run:)
+      changes.each do |locale, change|
+        change.pruned.each do |key|
+          puts "  - #{locale}: #{key}#{" (manual)" if change.pruned_manual.include?(key)}"
+        end
+      end
+      count = changes.values.sum { |change| change.pruned.size }
       puts "#{dry_run ? "Would prune" : "Pruned"} #{count} state #{count == 1 ? "entry" : "entries"}"
     end
 
     def cmd_normalize(config, options)
-      files = manager(config, options).normalize_state!
+      normalized = manager(config, options).normalize_state!
+      files = normalized.slice(*config.target_locales)
+      removed = normalized.except(*config.target_locales).values.flatten
+      report_removed_files(removed, dry_run: options[:dry_run])
       count = files.values.sum(&:size)
       if count.zero?
-        puts "✅ State files are already canonical."
+        puts "✅ State files are already canonical." if removed.empty?
+        puts "(dry run - no changes made)" if options[:dry_run] && removed.any?
         return
       end
 

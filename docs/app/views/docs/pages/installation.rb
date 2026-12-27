@@ -71,7 +71,7 @@ class Views::Docs::Pages::Installation < DocsUI::Page
       DocsUI::Callout(:note) do
         plain "Only translation and the optional AI quality pass need credentials. "
         plain "`status`, `validate`, `sync`, and the static quality checks run "
-        plain "with no key at all."
+        plain "with no key at all, as does `translate` with nothing to translate."
       end
     end
   end

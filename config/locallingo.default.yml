@@ -69,12 +69,13 @@ defaults:
     duplicate_values: false   # flags non-activerecord keys duplicating an AR attribute value
     manual_edits: false       # protects hand-edited target values from being overwritten
     state_format: true        # flags state files not in canonical form (fix: `lingo normalize`)
+    state_drift: false        # flags state that does not match the locale files (fix: `lingo translate`)
 
   # What each strict tier fails CI on. `validate --strict` uses `strict`;
   # `validate --strict-all` uses `strict_all`.
   strict:
-    strict: [missing, outdated, state_format]
-    strict_all: [missing, outdated, duplicate_value, state_format]
+    strict: [missing, outdated, state_format, state_drift]
+    strict_all: [missing, outdated, duplicate_value, state_format, state_drift]
 
   # Commands run (in order) after a successful `translate`, from the app root.
   after_translate:

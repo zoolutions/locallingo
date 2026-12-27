@@ -108,6 +108,63 @@ RSpec.describe Locallingo::CLI do
     end
   end
 
+  describe "translate and drifted state" do
+    let(:full) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
+    let(:config) { { "target_locales" => %w[de], "after_translate" => [], "validators" => { "manual_edits" => true } } }
+
+    def seed(root)
+      write_state(root, "greeting.de.json", "greeting.old" => { "source_hash" => "1", "manual" => true })
+    end
+
+    it "names each recorded and pruned entry, marking the manual ones" do
+      with_app(config:, locales: full) do |root|
+        seed(root)
+        stub_llm_missing_credentials
+
+        out, _err, code = run_cli(root, %w[translate])
+
+        expect(out).to include("  - de: greeting.hi\n", "Recorded 1 untracked translation\n", "accept-edits --key KEY",
+                               "  - de: greeting.old (manual)\n", "Pruned 1 state entry\n", "Translation complete!")
+        expect(code).to eq(0)
+
+        out, = run_cli(root, %w[translate])
+        expect(out).not_to include("Recorded", "Pruned", "greeting.")
+      end
+    end
+
+    it "--dry-run says what it would do" do
+      with_app(config:, locales: full) do |root|
+        seed(root)
+
+        out, = run_cli(root, %w[translate --dry-run])
+
+        expect(out).to include("Would record 1 untracked translation", "Would prune 1 state entry")
+        expect(read_state(root, "greeting.de.json").keys).to eq(["greeting.old"])
+      end
+    end
+  end
+
+  describe "validate --strict with state_drift enabled" do
+    let(:full) { { "en" => { "greeting" => { "hi" => "Hello" } }, "de" => { "greeting" => { "hi" => "Hallo" } } } }
+
+    it "fails on drift and source-locale files, and passes once translate and normalize have run" do
+      config = { "target_locales" => %w[de], "after_translate" => [], "validators" => { "state_drift" => true } }
+      with_app(config:, locales: full) do |root|
+        write_state(root, "greeting.en.json", "greeting.hi" => { "source_hash" => "1" })
+
+        out, _err, code = run_cli(root, %w[validate --strict])
+        expect(out).to include("State drift (2)", "lingo translate --locale de", "lingo normalize")
+        expect(code).to eq(1)
+
+        run_cli(root, %w[translate])
+        out, = run_cli(root, %w[normalize])
+        expect(out).to include("  - greeting.en.json", "Removed 1 source-locale state file")
+
+        expect(run_cli(root, %w[validate --strict]).last).to eq(0)
+      end
+    end
+  end
+
   describe "validate" do
     it "reports missing keys and exits 1 under --strict" do
       with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
@@ -204,6 +261,21 @@ RSpec.describe Locallingo::CLI do
         expect(out).to include("  - de: greeting.gone")
         expect(out.lines.last.strip).to eq("Pruned 1 state entry")
         expect(read_state(root, "greeting.de.json").keys).to eq(["greeting.hi"])
+      end
+    end
+
+    it "names the outdated translations it marks current and the source-locale files it removes" do
+      with_app(config: { "target_locales" => %w[de] }, locales: full) do |root|
+        seed(root)
+        write_state(root, "greeting.en.json", "greeting.hi" => { "source_hash" => "1" })
+
+        out, = run_cli(root, %w[sync --dry-run])
+        expect(out).to include("  - de: greeting.hi\nWould mark 1 outdated translation current",
+                               "  - greeting.en.json\nWould remove 1 source-locale state file")
+
+        out, = run_cli(root, %w[sync --locale de])
+        expect(out).to include("  - de: greeting.hi\nMarked 1 outdated translation current")
+        expect(out).not_to include("greeting.en.json")
       end
     end
 

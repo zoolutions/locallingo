@@ -85,10 +85,11 @@ defaults:
     duplicate_values: true    # flags non-AR keys duplicating an AR attribute value
     manual_edits: false       # protects hand-edited target values
     state_format: true        # flags state files not in canonical form
+    state_drift: false        # flags state that does not match the locale files
 
   strict:
-    strict:     [missing, outdated, state_format]
-    strict_all: [missing, outdated, duplicate_value, state_format]
+    strict:     [missing, outdated, state_format, state_drift]
+    strict_all: [missing, outdated, duplicate_value, state_format, state_drift]
 
   after_translate:
     - "bundle exec i18n-tasks normalize -p"
@@ -130,7 +131,7 @@ provider call.
 
 ```bash
 lingo status                       # translation status per locale
-lingo translate --locale de        # translate missing/changed keys
+lingo translate --locale de        # translate missing/changed keys, and bring state in step with the files
 lingo translate --force            # re-translate everything
 lingo translate --force-key a.b.c  # re-translate one key (skips manual; add --include-manual)
 lingo validate --strict            # CI gate (exit 1 on strict-tier issues)
@@ -141,7 +142,7 @@ lingo fix-quality --locale en      # auto-fix fixable issues
 lingo accept-edits --locale de     # protect hand-edited translations (drifted keys only)
 lingo accept-edits --key a.b.c     # protect a specific key
 lingo accept-edits --all           # protect everything (initial adoption)
-lingo sync                         # refresh drift state (preserves manual flags), naming every pruned entry
+lingo sync                         # after a source edit that needs no new translation: mark outdated keys current
 lingo normalize                    # rewrite state files in canonical form (--dry-run lists them)
 lingo hash                         # source-translation fingerprint
 ```
@@ -154,9 +155,22 @@ touch. `lingo normalize` puts them all in canonical form (sorted keys, each key
 in its own namespace's file), and the `state_format` validator (on, and in both
 strict tiers, by default) lists the files that are not. A key found in two state
 files stops every command that reads state with `Locallingo::Error` naming both files; a key in
-another namespace's file is moved to its own on the next save. `lingo sync`
-lists each entry it prunes (`- de: billing.old_key`) and ends with the count,
-in `--dry-run` too.
+another namespace's file is moved to its own on the next save.
+
+`lingo translate` keeps each processed locale's state in step with its files: it
+prunes the entries of keys that are gone and records a baseline for translated
+keys that have none (hand-added ones). It never changes an existing
+`source_hash`, `target_hash` or `manual` flag, needs no credentials when there
+is nothing to translate, and names every entry (`- de: billing.old_key`), in
+`--dry-run` too. `--force-key` runs touch only the named keys. `lingo sync` does
+the same and also marks every outdated translation current, naming each.
+The opt-in `state_drift` validator fails while state and files disagree. The
+source locale keeps no state: `lingo sync` or `lingo normalize` removes its
+files, written before 0.8.
+
+A recorded baseline is not `manual`. If an entry was deleted by accident,
+restore it from version control before translating; to protect a hand-written
+or renamed value, run `lingo accept-edits --key KEY`.
 
 The legacy flag forms (`lingo --translate`, `lingo --validate`, …) still work and
 print a one-line deprecation notice, so you can migrate CI and docs incrementally.
@@ -186,8 +200,8 @@ Locallingo recommends disabling Rails' `Rails/I18nLazyLookup` and
 ```ruby
 config = Locallingo.configuration(root_path: Dir.pwd)
 Locallingo::Manager.new(config:).validate           # => [violations]
-Locallingo::Manager.new(config:).sync_state!        # => SyncResult(state:, pruned: { locale => [keys] })
-Locallingo::Manager.new(config:).normalize_state!   # => { locale => [rewritten state files] }
+Locallingo::Manager.new(config:).sync_state!        # => SyncResult(state:, pruned:, recorded:, marked_current:, removed_files:)
+Locallingo::Manager.new(config:).normalize_state!   # => { locale => [rewritten or removed state files] }
 Locallingo::QualityChecker.new(config:).check(locale: "en")
 ```
 

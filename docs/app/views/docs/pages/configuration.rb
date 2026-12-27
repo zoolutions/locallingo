@@ -64,10 +64,11 @@ class Views::Docs::Pages::Configuration < DocsUI::Page
             duplicate_values: true
             manual_edits: false
             state_format: true
+            state_drift: false
 
           strict:
-            strict: [missing, outdated, state_format]
-            strict_all: [missing, outdated, duplicate_value, state_format]
+            strict: [missing, outdated, state_format, state_drift]
+            strict_all: [missing, outdated, duplicate_value, state_format, state_drift]
 
           after_translate:
             - "bundle exec i18n-tasks normalize -p"

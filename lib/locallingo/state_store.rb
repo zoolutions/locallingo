@@ -79,6 +79,12 @@ module Locallingo
       (rewrite.keys + remove).map { |file| File.basename(file) }.sort
     end
 
+    # The basenames of +locale+'s state files, sorted, whatever they hold.
+    def files(locale) = state_files(locale).map { |file| File.basename(file) }.sort
+
+    # Delete +locale+'s state files without reading them.
+    def remove(locale) = state_files(locale).each { |file| File.delete(file) }
+
     private
 
     def canonical?(file, keys) = File.read(file, encoding: "UTF-8") == self.class.canonical(keys)
