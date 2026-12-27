@@ -112,7 +112,8 @@ class Views::Docs::Pages::Validators < DocsUI::Page
         - an entry whose key is gone from the locale's files;
         - a translated key without a complete entry, which `outdated` and
           `manual_edits` cannot watch;
-        - a state file of the source locale, which keeps no state.
+        - a state file of the source locale, which keeps no state unless it is also
+          a target.
 
         `lingo translate` fixes the first two (without credentials when nothing
         needs translating) and `lingo normalize` the third. The messages never
@@ -127,7 +128,8 @@ class Views::Docs::Pages::Validators < DocsUI::Page
         **Before you fix an untracked key**, think of what its entry held. A
         deleted entry may have been `manual`, and the baseline `translate`
         records is not: restore the entry from version control, or protect the
-        value with `accept-edits --key`. See [Drift & state](/docs/drift-state).
+        value with `accept-edits --key`, which needs `validators.manual_edits`
+        enabled. See [Drift & state](/docs/drift-state).
       MD
     end
   end

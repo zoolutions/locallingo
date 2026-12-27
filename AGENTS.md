@@ -69,7 +69,7 @@ RuboCop      lib/rubocop/cop/locallingo/ (RelativeI18nKey, StrftimeInView), conf
 ## Key Design Decisions
 
 - **Drift detection via CRC32 source hashes** (`StateStore.hash`) — only genuinely missing/outdated keys are re-translated
-- **State split per top-level namespace and locale** (`accounts.de.json`, …) so diffs stay small and reviewable; the source locale keeps none
+- **State split per top-level namespace and locale** (`accounts.de.json`, …) so diffs stay small and reviewable; the source locale keeps none unless it is also a target
 - **`manual: true` + `target_hash`** protect hand-edited translations from being overwritten; `lingo accept-edits` stamps them
 - **Corrupted state raises** instead of being silently reset — state loss is worse than a failed run
 - **Everything app-specific is config** — locales, provider/model, context/glossary, language guides, validators, strict tiers, after-translate hooks

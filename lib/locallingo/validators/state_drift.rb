@@ -12,8 +12,11 @@ module Locallingo
     # The messages never suggest `sync`: it would also mark outdated
     # translations current.
     class StateDrift
-      def initialize(cli_name: "lingo", reconciler: StateReconciler.new)
+      # +accept_edits+: whether `accept-edits` works here (it needs the
+      # manual_edits validator), so the messages may suggest it.
+      def initialize(cli_name: "lingo", accept_edits: true, reconciler: StateReconciler.new)
         @cli_name = cli_name
+        @accept_edits = accept_edits
         @reconciler = reconciler
       end
 
@@ -42,14 +45,15 @@ module Locallingo
         message = "State entry of a key gone from the locale files. Run: #{@cli_name} translate --locale #{locale}"
         return message unless manual
 
-        "#{message} (the entry is manual: if the key was renamed, protect the new one with " \
-          "#{@cli_name} accept-edits --locale #{locale} --key NEW_KEY)"
+        "#{message} (the entry is manual: if the key was renamed, move the entry to the new key" \
+          "#{" or run #{@cli_name} accept-edits --locale #{locale} --key NEW_KEY" if @accept_edits})"
       end
 
       def untracked_message(key, locale)
-        "Translated, but without a complete state entry. If the entry was deleted, restore it from version control; " \
-          "if the value is hand-written, protect it: #{@cli_name} accept-edits --locale #{locale} --key #{key}. " \
-          "Otherwise run: #{@cli_name} translate --locale #{locale}"
+        protect = " If the value is hand-written, protect it: " \
+                  "#{@cli_name} accept-edits --locale #{locale} --key #{key}."
+        "Translated, but without a complete state entry. If the entry was deleted, restore it from version control." \
+          "#{protect if @accept_edits} Otherwise run: #{@cli_name} translate --locale #{locale}"
       end
     end
   end

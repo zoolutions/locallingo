@@ -47,7 +47,7 @@ class Views::Docs::Pages::Commands < DocsUI::Page
         It also brings the state of each processed locale in step with its
         files, whether or not a key needs translating: entries of keys that are
         gone are pruned, and translated keys without an entry get one. Both are
-        listed by name. Outdated and hand-edited entries stay as they are.
+        listed by name. Entries it does not retranslate stay as they are.
         `--force-key` runs skip this and touch only the named keys.
 
         On success it runs the configured `after_translate` hooks. Requires
@@ -109,8 +109,9 @@ class Views::Docs::Pages::Commands < DocsUI::Page
         key**, so check `lingo status` or `--dry-run` first; `--locale de` limits
         it to one locale.
 
-        It also prunes and records entries as `translate` does, and removes the
-        source locale's state files. An existing `target_hash` and all `manual`
+        It also prunes and records entries as `translate` does. Without
+        `--locale` it removes the source locale's state files, as `normalize`
+        does. An existing `target_hash` and all `manual`
         flags are always preserved.
 
         It names every key it marks current, records or prunes
@@ -130,7 +131,7 @@ class Views::Docs::Pages::Commands < DocsUI::Page
         its own. Other commands rewrite a state file only when its content
         changes, so run this once after a hand edit or a merge, or when
         `validate` reports `state_format`. It also removes the state files of
-        the source locale, which keeps no state. `--dry-run` lists the files it
+        the source locale, which keeps none unless it is also a target. `--dry-run` lists the files it
         would rewrite or remove.
       MD
     end

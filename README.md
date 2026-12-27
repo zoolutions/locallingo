@@ -159,18 +159,19 @@ another namespace's file is moved to its own on the next save.
 
 `lingo translate` keeps each processed locale's state in step with its files: it
 prunes the entries of keys that are gone and records a baseline for translated
-keys that have none (hand-added ones). It never changes an existing
-`source_hash`, `target_hash` or `manual` flag, needs no credentials when there
+keys that have none (hand-added ones). An entry it neither prunes nor
+retranslates keeps its hashes and `manual` flag. It needs no credentials when there
 is nothing to translate, and names every entry (`- de: billing.old_key`), in
 `--dry-run` too. `--force-key` runs touch only the named keys. `lingo sync` does
 the same and also marks every outdated translation current, naming each.
 The opt-in `state_drift` validator fails while state and files disagree. The
-source locale keeps no state: `lingo sync` or `lingo normalize` removes its
-files, written before 0.8.
+source locale keeps no state unless it is also a target: `lingo sync` (without
+`--locale`) or `lingo normalize` removes its files, written before 0.8.
 
 A recorded baseline is not `manual`. If an entry was deleted by accident,
 restore it from version control before translating; to protect a hand-written
-or renamed value, run `lingo accept-edits --key KEY`.
+or renamed value, run `lingo accept-edits --key KEY` (it needs
+`validators.manual_edits`).
 
 The legacy flag forms (`lingo --translate`, `lingo --validate`, …) still work and
 print a one-line deprecation notice, so you can migrate CI and docs incrementally.

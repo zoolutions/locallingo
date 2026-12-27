@@ -11,7 +11,7 @@ RSpec.describe Locallingo::Manager do
       "de" => { "menu" => { "open" => "Öffnen", "close" => "Zu" }, "page" => { "title" => "Titel" } }
     }
   end
-  let(:config) { { "target_locales" => %w[de], "validators" => { "state_drift" => true } } }
+  let(:config) { { "target_locales" => %w[de], "validators" => { "state_drift" => true, "manual_edits" => true } } }
 
   def hash(text) = Locallingo::StateStore.hash(text)
   def tracked(source, target) = { "source_hash" => hash(source), "target_hash" => hash(target) }
@@ -288,6 +288,9 @@ RSpec.describe Locallingo::Manager do
         expect(result.pruned).to eq("de" => ["menu.gone"])
         expect(snapshot(root)).to include(others)
         expect { manager(root).sync_state!(locale: "en") }.to raise_error(Locallingo::Error, /source locale/)
+        expect { manager(root).sync_state!(locale: "sw") }
+          .to raise_error(Locallingo::Error, /sw is not one of the configured target_locales/)
+        expect(snapshot(root)).to include(others)
       end
     end
   end
@@ -315,6 +318,14 @@ RSpec.describe Locallingo::Manager do
         expect(untracked).to include("restore it from version control", "accept-edits --locale de --key menu.close",
                                      "lingo translate --locale de")
         expect([dead, untracked].join).not_to include("sync")
+      end
+    end
+
+    it "leaves accept-edits out while the manual_edits validator, which that command needs, is off" do
+      with_app(config: config.merge("validators" => { "state_drift" => true }), locales:) do |root|
+        write_state(root, "menu.de.json", "menu.gone" => tracked("a", "b").merge("manual" => true))
+
+        expect(manager(root).validate.map { |v| v[:suggestion] }.join).not_to include("accept-edits")
       end
     end
 

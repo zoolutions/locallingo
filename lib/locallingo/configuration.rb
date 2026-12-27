@@ -59,9 +59,9 @@ module Locallingo
 
     # +locale+ is the source locale and not a target too: nothing is translated
     # into it, and it keeps no drift state.
-    def source_only?(locale)
-      locale.to_s == source_locale.to_s && target_locales.none? { |target| target.to_s == locale.to_s }
-    end
+    def source_only?(locale) = locale.to_s == source_locale.to_s && !target?(locale)
+
+    def target?(locale) = target_locales.any? { |target| target.to_s == locale.to_s }
 
     def locales_dir = File.join(base_path, data.fetch("locales_dir"))
     def state_dir = File.join(base_path, data.fetch("state_dir"))

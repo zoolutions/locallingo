@@ -43,7 +43,8 @@ class Views::Docs::Pages::DriftState < DocsUI::Page
         file per top-level namespace and locale — `accounts.de.json`,
         `admin.sv.json` — so diffs stay small and reviewable. Commit them: they're
         how CI and your teammates share the same view of what's current. Only
-        target locales have state: nothing is translated into the source locale.
+        target locales have state: the source locale has none unless it is also
+        listed as a target.
       MD
       DocsUI::Code(<<~'JSON', filename: ".i18n-state/accounts.de.json")
         {
@@ -104,8 +105,8 @@ class Views::Docs::Pages::DriftState < DocsUI::Page
           translated key that has none, such as one added to the YAML by hand, so
           later source changes and hand edits are seen.
 
-        It never changes an existing hash or `manual` flag, so an outdated or
-        hand-edited translation stays visible, and a namespace with nothing to
+        An entry it does not retranslate keeps its hashes and `manual` flag, so a
+        hand-edited or still outdated translation stays visible, and a namespace with nothing to
         fix keeps its files byte for byte. The `state_drift` validator reports
         what `translate` would prune or record.
 
@@ -135,6 +136,8 @@ class Views::Docs::Pages::DriftState < DocsUI::Page
           `lingo accept-edits --key <new key>` afterwards. A rename shows as one
           pruned and one recorded key.
         - **Hand-written value added:** `lingo accept-edits --key <key>`.
+
+        `accept-edits` needs the `manual_edits` validator enabled.
       MD
     end
   end
@@ -142,7 +145,7 @@ class Views::Docs::Pages::DriftState < DocsUI::Page
   def syncing
     DocsUI::Section("Accepting a source edit") do
       md <<~'MD'
-        A typo fix in a source string marks every translation of it outdated,
+        A typo fix in a source string marks every tracked translation of it outdated,
         though none needs translating again. `lingo sync` prunes and records
         like `translate`, then refreshes the `source_hash` of **every** outdated
         translation, so it reads as current. It names each one: a name you did

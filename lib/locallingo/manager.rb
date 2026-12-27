@@ -196,7 +196,7 @@ module Locallingo
       source = load_source_translations
       marked_current = {}
 
-      @state_changes = locales_to_process(locale).to_h do |target_locale|
+      @state_changes = locales_to_process(locale, configured: true).to_h do |target_locale|
         target = load_locale_translations(target_locale)
         changes = @reconciler.call(source:, target:, state: @state.load(target_locale))
         marked_current[target_locale] = mark_current!(changes.state, source, target)
@@ -232,7 +232,9 @@ module Locallingo
 
     def missing_validator = @missing_validator ||= Validators::Missing.new(cli_name:)
     def outdated_validator = @outdated_validator ||= Validators::Outdated.new(cli_name:)
-    def state_drift_validator = @state_drift_validator ||= Validators::StateDrift.new(cli_name:)
+    def state_drift_validator = @state_drift_validator ||= Validators::StateDrift.new(
+      cli_name:, accept_edits: config.validator_enabled?(:manual_edits)
+    )
 
     # One per locale: `accept` enforces that locale's glossary targets.
     def batch_translator(locale)
@@ -266,9 +268,12 @@ module Locallingo
       files
     end
 
-    def locales_to_process(locale)
+    # `configured:` refuses a locale that is not a target: its files load empty,
+    # so a sync would prune all of its state.
+    def locales_to_process(locale, configured: false)
       return config.target_locales unless locale
       raise Error, "#{locale} is the source locale; name a target locale instead" if config.source_only?(locale)
+      raise Error, "#{locale} is not one of the configured target_locales" if configured && !config.target?(locale)
 
       [locale]
     end
