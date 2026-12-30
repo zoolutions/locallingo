@@ -83,6 +83,7 @@ module Locallingo
         parsed = try_parse(candidate)
         return nil if parsed.nil? && text.match?(/\G\{\s*"/, offset)
 
+        return nil if parsed && text[0...offset].rstrip.end_with?("[") # a top-level array
         # Two answers for one key (e.g. the input echoed): neither can be trusted.
         return nil if parsed && found&.any? { |key, value| parsed.key?(key) && parsed[key] != value }
 

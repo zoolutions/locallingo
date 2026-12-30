@@ -17,8 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A failed AI review no longer reads as "no findings". A transient error is
   retried as in `Translator#translate`; an unparseable reply splits the texts; a
   malformed entry costs only its own key. (#56)
-- An AI finding holds only the fields asked for (`issue`, `suggestion`,
-  `severity`), and an unknown severity is `:info`: the CLI counted such a finding
+- An AI finding takes only the fields asked for from the reply (`issue`,
+  `suggestion`, `severity`), and an unknown severity is `:info`: the CLI counted such a finding
   without printing it. A broken `glossary` raises instead of reading as a failed
   review. (#56)
 - A truncated or invalid model reply is an error. An object nested in it, or an

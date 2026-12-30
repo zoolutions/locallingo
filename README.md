@@ -221,7 +221,9 @@ checker.unreviewed # => {} or { "title" => { "error" => "RubyLLM::OverloadedErro
 ```
 
 `unreviewed` names what the last `check`, `check_key` or `check_texts` with
-`use_ai: true` could not review, so an empty result is not mistaken for a clean one:
+`use_ai: true` could not review of the keys it sent, so a failed review is not
+mistaken for a clean one. `check` sends a sample of up to `quality.sample_size` keys
+unless `keys:` is given; keys outside the sample are not listed. The reasons:
 
 - a request that still failed after the retries: the error class
 - missing credentials: `Locallingo::MissingCredentialsError` (nothing is raised)

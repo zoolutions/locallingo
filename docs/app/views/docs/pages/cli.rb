@@ -97,8 +97,8 @@ class Views::Docs::Pages::Cli < DocsUI::Page
         no hooks run, and failures are reported with exit code `0`.
 
         A failing `after_translate` hook is named and makes `translate` return `1`
-        too; the hooks after it still run. A `--force-key` the source locale does
-        not have returns `1` before anything is translated.
+        too; the hooks after it still run. Without `--force`, a `--force-key` the
+        source locale does not have returns `1` before anything is translated.
 
         A provider error that no retry can fix (a spent quota or balance, a
         refused key, no access to the model) stops `translate` on the first

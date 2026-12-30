@@ -87,7 +87,7 @@ class Views::Docs::Pages::Quality < DocsUI::Page
         translation followed. Needs provider credentials; without them it warns
         and skips.
 
-        A failed request is retried. What still could not be reviewed is counted
+        A request that fails for a passing reason is retried. What still could not be reviewed is counted
         with its reason, so it never reads as "no issues":
 
         `⚠️ The AI pass did not review 2 keys (RubyLLM::OverloadedError: 2)`

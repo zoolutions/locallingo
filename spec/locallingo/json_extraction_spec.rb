@@ -54,6 +54,7 @@ RSpec.describe Locallingo::JsonExtraction do
         .to raise_error(JSON::ParserError, /top-level JSON object/)
       expect { described_class.extract_object(%(Here:\n```json\n[{"a": "1"}]\n```)) }
         .to raise_error(JSON::ParserError, /top-level JSON object/)
+      expect { described_class.extract_object('Here: [ {"a": "1"}, {"b": "2"} ]') }.to raise_error(JSON::ParserError)
     end
 
     it "names the parse error inside a complete fence, not the fence itself" do

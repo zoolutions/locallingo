@@ -439,10 +439,8 @@ module Locallingo
 
     def load_locale_translations(locale)
       translations = {}
-      patterns = ["**/*.#{locale}.yml", "#{locale}.yml"].map { |name| File.join(config.locales_dir, name) }
-
-      Dir.glob(patterns).each do |file|
-        content = YAML.load_file(file)
+      Dir.glob(["**/*.#{locale}.yml", "#{locale}.yml"], base: config.locales_dir).each do |file|
+        content = YAML.load_file(File.join(config.locales_dir, file))
         next unless content.is_a?(Hash) && content[locale]
 
         KeyFlattener.flatten(content[locale]).each do |key, value|
@@ -455,10 +453,10 @@ module Locallingo
 
     def load_exceptions(locale)
       exception_file = File.join(config.exceptions_dir, "#{locale}.yml")
-      content = YAML.load_file(exception_file) if File.exist?(exception_file)
-      return {} unless content.is_a?(Hash) && content[locale]
-
-      KeyFlattener.flatten(content[locale])
+      content = YAML.load_file(exception_file)
+      content.is_a?(Hash) && content[locale] ? KeyFlattener.flatten(content[locale]) : {}
+    rescue Errno::ENOENT
+      {}
     rescue StandardError => e
       # Ignoring the file would translate the very keys it excludes.
       raise Error, "Cannot read the exceptions file #{exception_file}: #{e.message}"

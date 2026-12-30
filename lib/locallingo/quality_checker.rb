@@ -79,6 +79,7 @@ module Locallingo
       return suggestions.concat(suggest_improvements(texts, locale)) if use_ai
 
       (texts.keys - strings.keys).each { |key| warn "⚠️  Not checked: #{key} is not a String" }
+      @unreviewed = {}.freeze # again: a call on another thread may have finished meanwhile
       suggestions
     end
 

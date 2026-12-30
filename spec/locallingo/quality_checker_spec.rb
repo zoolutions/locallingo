@@ -388,6 +388,23 @@ RSpec.describe Locallingo::QualityChecker do
       end
     end
 
+    it "is empty after a run without the AI pass that a failing review overlapped" do
+      stub_llm_missing_credentials
+      with_checker do |checker|
+        overlapping = true
+        allow(Locallingo::Quality::StaticRules).to receive(:check).and_wrap_original do |original, *args|
+          if overlapping
+            overlapping = false
+            checker.check_texts({ "b" => "Bye" }, locale: "en", use_ai: true)
+          end
+          original.call(*args)
+        end
+
+        checker.check_texts({ "a" => "Hi" }, locale: "en")
+        expect(checker.unreviewed).to eq({})
+      end
+    end
+
     it "names every key when the credentials are missing, without raising" do
       stub_llm_missing_credentials
       with_checker do |checker|
