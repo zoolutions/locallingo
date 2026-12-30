@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+
 ### Added
 - `QualityChecker#unreviewed`: what the last `check`, `check_key` or `check_texts`
   with `use_ai: true` could not review, as `{ key => { "error" => "<error class>" } }`.
@@ -23,7 +25,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   review. (#56)
 - A truncated or invalid model reply is an error. An object nested in it, or an
   empty `{}`, was taken for the whole reply. Several objects in one reply are
-  merged (only the first was read), unless they disagree on a key. (#56)
+  merged (only the first was read), unless they disagree on a key or are entries of
+  an array. (#56)
 - A blank source text is written as it is, never sent: it could fail `lingo translate`
   on every run. (#56)
 - A reply value that is not text (an object, a number) or is blank is no longer
