@@ -81,17 +81,19 @@ module Locallingo
       while offset
         candidate = balanced_object(text, offset)
         parsed = try_parse(candidate)
-        return nil if parsed.nil? && text.match?(/\G\{\s*"/, offset)
-
-        return nil if parsed && text[0...offset].rstrip.end_with?("[") # a top-level array
-        # Two answers for one key (e.g. the input echoed): neither can be trusted.
-        return nil if parsed && found&.any? { |key, value| parsed.key?(key) && parsed[key] != value }
+        return nil if parsed ? misplaced?(parsed, found, text[0...offset]) : text.match?(/\G\{\s*"/, offset)
 
         found = (found || {}).merge(parsed) if parsed
         offset = text.index("{", offset + (candidate ? candidate.length : 1))
       end
 
       found
+    end
+
+    # True for an entry of an array, and for a second answer to a key already
+    # +found+ (e.g. the input echoed): neither answer can be trusted.
+    def misplaced?(object, found, before)
+      before.rstrip.end_with?("[") || !!found&.any? { |key, value| object.key?(key) && object[key] != value }
     end
 
     # Scan from `start` tracking brace depth, ignoring braces inside string
