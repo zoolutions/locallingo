@@ -36,10 +36,10 @@ class Views::Docs::Pages::Commands < DocsUI::Page
         Translates the missing and outdated keys for one or all target locales and
         merges the results into `config/locales/`. Determines the work from the
         source-hash state, so unchanged keys are never re-sent. A translation goes
-        to the file that holds the key, else to `<namespace>.<locale>.yml`.
+        to every file that holds the key, else to `<namespace>.<locale>.yml`.
 
         The source decides the shape: when a text became a block or a list, or the
-        reverse, the target's old value is replaced and its state entry pruned.
+        reverse, the target's old value is replaced and its state entry, if any, pruned.
 
         - `--locale de` limits to one locale.
         - `--force` re-translates everything (respecting protected manual edits).

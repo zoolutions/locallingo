@@ -107,6 +107,7 @@ RSpec.describe Locallingo::Manager do
   it "keeps the old value and its entry while no key of the new shape could be translated" do
     app({ "empty" => { "title" => "Nothing" } }, { "empty" => "Nichts" }) do |root|
       write_state(root, "widgets.de.json", "widgets.empty" => tracked("a", "Nichts"))
+      stub_const("Locallingo::BatchTranslator::BASE_SLEEP_DURATION", 0)
       stub_upcase(except: ["widgets.empty.title"])
 
       expect(manager(root).translate!).to eq("de" => ["widgets.empty.title"])

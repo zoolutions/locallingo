@@ -127,12 +127,10 @@ module Locallingo
     end
 
     # The key of +hash+ that reads as +name+. YAML makes `1:` an Integer and
-    # `yes:` a boolean, which .flatten names as strings.
+    # `yes:` a boolean, which .flatten names as strings. Of two that read the
+    # same (`1:` and `"1":`) it is the last one, whose value .flatten returns.
     def existing_key(hash, name)
-      return name if hash.key?(name)
-
-      hash.each_key { |key| return key if key.to_s == name }
-      name
+      hash.keys.select { |key| key.to_s == name }.fetch(-1, name)
     end
 
     def ensure_array_size(array, index)

@@ -76,6 +76,15 @@ RSpec.describe Locallingo::KeyFlattener do
       expect(set({ 1 => "One", true => { "a" => "x" } }, "1.title", "New"))
         .to eq(1 => { "title" => "New" }, true => { "a" => "x" })
       expect(set({ true => { "a" => "x" } }, "true.a", "New")).to eq(true => { "a" => "New" })
+      expect(set({ false => "x" }, "false", "New")).to eq(false => "New")
+    end
+
+    [{ "1" => "Text", 1 => "Integer" }, { 1 => "Integer", "1" => "Text" }].each do |nested|
+      it "writes to the key .flatten reads when two read the same: #{nested.keys.map(&:class).join(", ")}" do
+        set(nested, "1", "New")
+        expect(described_class.flatten(nested)).to eq("1" => "New")
+        expect(nested.values.count("New")).to eq(1)
+      end
     end
   end
 end

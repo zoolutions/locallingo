@@ -12,7 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   translations were lost, or wrote a wrong value (`"One"` became `"Onene"`). The
   target's old value is replaced, and its state entry is pruned and listed in the
   same run, also with `--force-key`. (#59)
-- A translation is written to the file that holds the key's old value. With the key in
+- A translation is written to every file that holds the key's old value. With the key in
   `<locale>.yml` or another namespace's file, the new text went to
   `<namespace>.<locale>.yml` and the old one stayed. (#59)
 - A list at the top level of a locale is written to one `<namespace>.<locale>.yml`; each
