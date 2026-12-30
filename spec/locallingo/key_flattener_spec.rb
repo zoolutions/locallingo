@@ -36,4 +36,46 @@ RSpec.describe Locallingo::KeyFlattener do
       expect(described_class.flatten(nested)).to eq("items[2]" => "third")
     end
   end
+
+  describe ".set_nested_value on a value of another shape" do
+    def set(nested, key, value) = nested.tap { described_class.set_nested_value(nested, key, value) }
+
+    {
+      "text to block" => [{ "empty" => "Nothing" }, "empty.title", { "empty" => { "title" => "New" } }],
+      "text to list" => [{ "steps" => "One" }, "steps[0]", { "steps" => ["New"] }],
+      "text to list of blocks" => [{ "steps" => "One" }, "steps[0].name", { "steps" => [{ "name" => "New" }] }],
+      "block to list" => [{ "steps" => { "a" => "One" } }, "steps[0]", { "steps" => ["New"] }],
+      "block to list of blocks" => [{ "steps" => { "a" => "One" } }, "steps[0].name",
+                                    { "steps" => [{ "name" => "New" }] }],
+      "list to block" => [{ "steps" => ["One"] }, "steps.a", { "steps" => { "a" => "New" } }],
+      "list item, text to block" => [{ "steps" => ["One"] }, "steps[0].name", { "steps" => [{ "name" => "New" }] }],
+      "list item, block to text" => [{ "steps" => [{ "name" => "One" }] }, "steps[0]", { "steps" => ["New"] }],
+      "block to text" => [{ "empty" => { "title" => "One" } }, "empty", { "empty" => "New" }],
+      "number to block" => [{ "empty" => 5 }, "empty.title", { "empty" => { "title" => "New" } }],
+      "boolean to block" => [{ "empty" => true }, "empty.title", { "empty" => { "title" => "New" } }]
+    }.each do |change, (nested, key, expected)|
+      it "gives it the shape of the key: #{change}" do
+        expect(set(nested, key, "New")).to eq(expected)
+      end
+    end
+
+    it "keeps the other keys and items of a container that fits" do
+      nested = { "a" => { "b" => { "old" => "1" }, "c" => "2" }, "items" => [{ "name" => "x", "note" => "y" }, "z"] }
+
+      set(nested, "a.b.new", "3")
+      set(nested, "items[0].name", "4")
+      set(nested, "items[3]", "5")
+
+      expect(nested).to eq(
+        "a" => { "b" => { "old" => "1", "new" => "3" }, "c" => "2" },
+        "items" => [{ "name" => "4", "note" => "y" }, "z", nil, "5"]
+      )
+    end
+
+    it "writes to a key YAML did not read as a string, instead of adding a second one" do
+      expect(set({ 1 => "One", true => { "a" => "x" } }, "1.title", "New"))
+        .to eq(1 => { "title" => "New" }, true => { "a" => "x" })
+      expect(set({ true => { "a" => "x" } }, "true.a", "New")).to eq(true => { "a" => "New" })
+    end
+  end
 end

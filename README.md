@@ -162,7 +162,8 @@ prunes the entries of keys that are gone and records a baseline for translated
 keys that have none (hand-added ones). An entry it neither prunes nor
 retranslates keeps its hashes and `manual` flag. It needs no credentials when there
 is nothing to translate, and names every entry (`- de: billing.old_key`), in
-`--dry-run` too. `--force-key` runs touch only the named keys. `lingo sync` does
+`--dry-run` too. `--force-key` runs touch only the named keys, and prune only what
+their new shape replaces (a text that became a block or a list). `lingo sync` does
 the same and also marks every outdated translation current, naming each.
 The opt-in `state_drift` validator fails while state and files disagree. The
 source locale keeps no state unless it is also a target: `lingo sync` (without

@@ -114,7 +114,7 @@ class Views::Docs::Pages::DriftState < DocsUI::Page
         | --- | --- |
         | `translate`, `translate --force` | every target locale |
         | `translate --locale de` | `de` |
-        | `translate --force-key KEY` | nothing: only the named keys are touched |
+        | `translate --force-key KEY` | only the entry of a value that a named key's new shape replaces |
         | `translate --dry-run` | nothing: it lists what it would change |
       MD
     end

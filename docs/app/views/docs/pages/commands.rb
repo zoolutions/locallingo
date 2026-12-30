@@ -35,7 +35,11 @@ class Views::Docs::Pages::Commands < DocsUI::Page
       md <<~'MD'
         Translates the missing and outdated keys for one or all target locales and
         merges the results into `config/locales/`. Determines the work from the
-        source-hash state, so unchanged keys are never re-sent.
+        source-hash state, so unchanged keys are never re-sent. A translation goes
+        to the file that holds the key, else to `<namespace>.<locale>.yml`.
+
+        The source decides the shape: when a text became a block or a list, or the
+        reverse, the target's old value is replaced and its state entry pruned.
 
         - `--locale de` limits to one locale.
         - `--force` re-translates everything (respecting protected manual edits).
@@ -48,7 +52,8 @@ class Views::Docs::Pages::Commands < DocsUI::Page
         files, whether or not a key needs translating: entries of keys that are
         gone are pruned, and translated keys without an entry get one. Both are
         listed by name. Entries it does not retranslate stay as they are.
-        `--force-key` runs skip this and touch only the named keys.
+        `--force-key` runs skip this and touch only the named keys, and what a
+        named key's new shape replaces.
 
         On success it runs the configured `after_translate` hooks. Requires
         provider credentials when there is a key to translate.
