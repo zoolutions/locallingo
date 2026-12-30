@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-30
+
 ### Fixed
 - `lingo translate` follows the source when a key changes shape (a text becomes a
   block or a list, or the reverse). It crashed after the model had answered, so the
