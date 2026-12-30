@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- `lingo translate` follows the source when a key changes shape (a text becomes a
+  block or a list, or the reverse). It crashed after the model had answered, so the
+  translations were lost, or wrote a wrong value (`"One"` became `"Onene"`). The
+  target's old value is replaced, and its state entry is pruned and listed in the
+  same run, also with `--force-key`. (#59)
+- A translation is written to every file that holds the key's old value. With the key in
+  `<locale>.yml` or another namespace's file, the new text went to
+  `<namespace>.<locale>.yml` and the old one stayed. (#59)
+- A list at the top level of a locale is written to one `<namespace>.<locale>.yml`; each
+  item went to a file of its own (`steps[0].de.yml`). (#59)
+- A target file that is empty or has only comments no longer crashes the run after the
+  model has answered. (#59)
+- A key YAML does not read as a string (`1:`, `yes:`) is updated in place; the new text
+  was added under a second key. (#59)
+
 ## [0.10.0] - 2026-12-30
 
 ### Added

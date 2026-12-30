@@ -10,6 +10,7 @@ require_relative "key_flattener"
 require_relative "state_store"
 require_relative "drift"
 require_relative "state_reconciler"
+require_relative "locale_writer"
 require_relative "providers/ruby_llm"
 require_relative "batch_translator"
 require_relative "prompt"
@@ -28,7 +29,7 @@ module Locallingo
   # - Tracks source hashes to detect changes (drift)
   # - Only translates missing/changed keys
   # - Validates translation completeness (config-selected validators)
-  # - Merges LLM output back into the flat `<namespace>.<locale>.yml` files
+  # - Merges LLM output back into the locale files (see LocaleWriter)
   #
   # Everything app-specific (locales, provider/model, prompt context/glossary,
   # per-language guides, which validators run) comes from the Configuration.
@@ -135,6 +136,8 @@ module Locallingo
     # Each processed locale's state is also brought in step with its files (see
     # StateReconciler), whether or not a key needs translating; #state_changes
     # names what changed. A run with `force_keys` touches only the named keys.
+    # The source decides the shape: a target text where the source now has a
+    # block or a list (or the reverse) is replaced, and its entry pruned.
     # Provider credentials are needed only when there is a key to translate.
     # A permanent provider error (spent quota, refused key) is raised after the
     # keys translated before it, and their state, are written. A `force_keys`
@@ -327,6 +330,9 @@ module Locallingo
     # files. Reads only: nothing is written before every locale has a plan.
     def plan_locale(source, locale, force:, force_keys:, include_manual:)
       locale_state = @state.load(locale)
+      # Also read for named force_keys, which need no target here: a file that
+      # cannot be read must raise before the provider call, not at the write.
+      target = load_locale_translations(locale)
       if force_keys.any? && !force
         # Every named key may be manual: then translate nothing rather than
         # falling back to the missing/outdated keys nobody asked for.
@@ -334,7 +340,6 @@ module Locallingo
         return Plan.new(locale:, state: locale_state, changes: nil, keys:)
       end
 
-      target = load_locale_translations(locale)
       changes = @reconciler.call(source:, target:, state: locale_state)
       keys = determine_keys_to_translate(source, target, changes.state, locale:, force:)
       Plan.new(locale:, state: changes.state, changes:, keys:)
@@ -354,17 +359,32 @@ module Locallingo
     end
 
     def write_locale(source, plan, successful)
-      # A key that was translated has a new entry: it was not pruned or
-      # recorded by this run.
-      if plan.changes
-        changes = @state_changes[plan.locale] = plan.changes.except(successful.keys)
+      replaced = LocaleWriter.new(locales_dir: config.locales_dir, locale: plan.locale).call(successful, dry_run:)
+      changes = reconciled_changes(plan, successful.keys, replaced)
+      if changes
+        @state_changes[plan.locale] = changes
         log("  State: #{changes.pruned.size} entries pruned, #{changes.recorded.size} recorded") if changes.changed?
       end
-      return if dry_run || (successful.empty? && !plan.changes&.changed?)
+      return if dry_run || (successful.empty? && !changes&.changed?)
 
-      merge_translations(plan.locale, successful)
       update_locale_state(source, plan.state, successful)
       save_state(plan.locale, plan.state)
+    end
+
+    # What this run changes in the state besides the entries of the keys it
+    # +translated+: those have a new entry, so they were not pruned or recorded.
+    # The entries of the +replaced+ texts, which had one until the source's new
+    # shape was written, are pruned here. Nil when a run with named force_keys,
+    # which does not reconcile, replaced none.
+    def reconciled_changes(plan, translated, replaced)
+      changes = plan.changes&.except(translated)
+      entries = plan.state.slice(*replaced)
+      return changes if entries.empty?
+
+      entries.each_key { |key| plan.state.delete(key) }
+      changes ||= StateReconciler::Result.new(state: plan.state, pruned: [], pruned_manual: [], recorded: [])
+      changes.with(pruned: (changes.pruned + entries.keys).sort,
+                   pruned_manual: (changes.pruned_manual + entries.select { |_, e| @drift.manual?(e) }.keys).sort)
     end
 
     # The translator holds the translations and the keys that failed.
@@ -418,21 +438,6 @@ module Locallingo
           source: source[key], target: translations[key], manual: @drift.manual?(locale_state[key])
         )
       end
-    end
-
-    def merge_translations(locale, translations)
-      translations.group_by { |key, _| key.split(".").first }.each do |namespace, pairs|
-        file_path = find_or_create_locale_file(locale, namespace)
-        existing = File.exist?(file_path) ? YAML.load_file(file_path) : {}
-        existing[locale] ||= {}
-        pairs.each { |key, value| KeyFlattener.set_nested_value(existing[locale], key, value) }
-        File.write(file_path, existing.to_yaml)
-      end
-    end
-
-    def find_or_create_locale_file(locale, namespace)
-      pattern = File.join(config.locales_dir, "**", "#{namespace}.#{locale}.yml")
-      Dir.glob(pattern).min || File.join(config.locales_dir, "#{namespace}.#{locale}.yml")
     end
 
     def load_source_translations = load_locale_translations(config.source_locale)
