@@ -330,6 +330,9 @@ module Locallingo
     # files. Reads only: nothing is written before every locale has a plan.
     def plan_locale(source, locale, force:, force_keys:, include_manual:)
       locale_state = @state.load(locale)
+      # Also read for named force_keys, which need no target here: a file that
+      # cannot be read must raise before the provider call, not at the write.
+      target = load_locale_translations(locale)
       if force_keys.any? && !force
         # Every named key may be manual: then translate nothing rather than
         # falling back to the missing/outdated keys nobody asked for.
@@ -337,7 +340,6 @@ module Locallingo
         return Plan.new(locale:, state: locale_state, changes: nil, keys:)
       end
 
-      target = load_locale_translations(locale)
       changes = @reconciler.call(source:, target:, state: locale_state)
       keys = determine_keys_to_translate(source, target, changes.state, locale:, force:)
       Plan.new(locale:, state: changes.state, changes:, keys:)

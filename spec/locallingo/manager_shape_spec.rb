@@ -152,6 +152,17 @@ RSpec.describe Locallingo::Manager do
       end
     end
 
+    it "is not reached with a file of the locale it cannot read: that raises before any request" do
+      app({ "add" => "Add" }, {}) do |root|
+        write_locale(root, "other.de.yml", "de: [")
+        requests = 0
+        stub_llm_chat { |payload:, **| payload.tap { requests += 1 } }
+
+        expect { manager(root).translate!(force_keys: ["widgets.add"]) }.to raise_error(Psych::SyntaxError)
+        expect(requests).to eq(0)
+      end
+    end
+
     ["", "# nothing yet\n", "--- []\n", "de:\n", "de: []\n"].each do |content|
       it "may hold no translations yet: #{content.inspect}" do
         app({ "add" => "Add" }, {}) do |root|

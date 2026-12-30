@@ -138,5 +138,7 @@ module Locallingo
     def ensure_array_size(array, index)
       array << nil while array.size <= index
     end
+
+    private_class_method :container, :existing_key
   end
 end

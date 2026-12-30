@@ -4,7 +4,7 @@ require "yaml"
 require_relative "key_flattener"
 
 module Locallingo
-  # Writes translations into one target locale's files.
+  # Writes translations into one target locale's files. Internal to Manager.
   #
   # A key goes to every file that already holds it, or holds a value of another
   # shape in its place: written elsewhere, the old value would stay and could be
