@@ -228,6 +228,13 @@ RSpec.describe Locallingo::BatchTranslator do
     expect(calls).to be_empty
   end
 
+  it "reports a key the source does not have as failed" do
+    provider = build_provider(calls) { |_payload| {} }
+
+    expect(build_translator(provider).call({ "a" => "" }, %w[a gone], instructions: "x"))
+      .to eq([{ "a" => "" }, ["gone"], {}])
+  end
+
   it "re-batches keys the model omitted" do
     provider = build_provider(calls) do |payload|
       calls.size == 1 ? { "a" => "DE:A" } : payload.transform_values { |v| "DE:#{v}" }

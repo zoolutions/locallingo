@@ -412,7 +412,9 @@ RSpec.describe Locallingo::QualityChecker do
         {}
       end
       with_checker do |checker|
-        checker.check_texts({ "a" => "Hi", "b" => { "c" => "Bye" }, "d" => nil }, locale: "en", use_ai: true)
+        texts = { "a" => "Hi", "b" => { "c" => "Bye" }, "d" => nil }
+        expect { checker.check_texts(texts, locale: "en", use_ai: true) }
+          .to output("⚠️  AI suggestion failed: not a String: b (1 key not reviewed)\n").to_stderr
         expect(payloads).to eq([{ "a" => "Hi" }])
         expect(checker.unreviewed).to eq("b" => { "error" => "TypeError" })
       end

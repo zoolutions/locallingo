@@ -40,7 +40,7 @@ module Locallingo
 
       def call(texts)
         reviewable, other = texts.partition { |_key, text| text.is_a?(String) }.map(&:to_h)
-        skip(other.keys, "TypeError", "not a String") if other.any?
+        skip(other.keys, "TypeError", "not a String: #{other.keys.join(", ")}") if other.any?
         review(reviewable) if reviewable.any?
       rescue StandardError => e
         texts.each_key { |key| @unreviewed[key] = { "error" => e.class.name } }

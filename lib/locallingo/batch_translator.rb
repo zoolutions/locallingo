@@ -60,7 +60,7 @@ module Locallingo
       @instructions = instructions
       reset
 
-      blank, due = keys.partition { |key| source[key].to_s.strip.empty? }
+      blank, due = keys.partition { |key| source.key?(key) && source[key].to_s.strip.empty? }
       blank.each { |key| @translations[key] = source[key].to_s }
       retry_missing(translate_keys(due)) if due.any?
       report_failed
