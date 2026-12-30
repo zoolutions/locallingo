@@ -59,10 +59,10 @@ Manager      lib/locallingo/manager.rb (orchestrates status/translate/validate/a
 State        lib/locallingo/state_store.rb (per-namespace drift state under .i18n-state/), state_reconciler.rb (what state must hold given the files; shared by translate, sync and state_drift)
 Providers    lib/locallingo/providers/ruby_llm.rb (LLM translation calls)
 Validators   lib/locallingo/validators/ (missing, outdated, duplicate_values, manual_edits, state_format, state_drift)
-Quality      lib/locallingo/quality_checker.rb, lib/locallingo/quality/ (static_rules, terminology, british_spellings)
+Quality      lib/locallingo/quality_checker.rb, lib/locallingo/quality/ (static_rules, terminology, british_spellings, ai_review)
 Config       lib/locallingo/configuration.rb, settings.rb (.locallingo.yml + .locallingo.rb)
 Glossary     lib/locallingo/glossary.rb, acceptance.rb (glossary targets + placeholders, the BatchTranslator accept check)
-Helpers      lib/locallingo/json_extraction.rb, key_flattener.rb, reporter.rb
+Helpers      lib/locallingo/request_retry.rb (shared by BatchTranslator and AiReview), json_extraction.rb, key_flattener.rb, reporter.rb
 RuboCop      lib/rubocop/cop/locallingo/ (RelativeI18nKey, StrftimeInView), config/default.yml
 ```
 

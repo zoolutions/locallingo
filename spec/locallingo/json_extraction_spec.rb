@@ -23,6 +23,25 @@ RSpec.describe Locallingo::JsonExtraction do
       expect(described_class.extract_object(content)).to eq("msg" => "Hei %{name}")
     end
 
+    it "raises on a truncated object instead of returning an entry inside it" do
+      expect { described_class.extract_object('{"a": {"issue": "x"}, "b": {"iss') }.to raise_error(JSON::ParserError)
+    end
+
+    it "raises on an invalid object instead of returning an empty one inside it" do
+      expect { described_class.extract_object('Here: {"a": "Use "{}" here"}') }.to raise_error(JSON::ParserError)
+    end
+
+    it "merges the objects of a reply that holds several, fenced or not" do
+      bare = %({"a": "1"}\n{"b": "2"})
+      fenced = %(```json\n{"a": "1"}\n```\nand\n```json\n{"b": "2"}\n```)
+      expect([bare, fenced].map { |text| described_class.extract_object(text) }).to all(eq("a" => "1", "b" => "2"))
+    end
+
+    it "passes over an empty object and a lone brace before the real one" do
+      expect(described_class.extract_object('Keep {} and { as is: {"a": "1"}')).to eq("a" => "1")
+      expect(described_class.extract_object("Nothing to improve: {}")).to eq({})
+    end
+
     it "raises for a top-level array" do
       expect { described_class.extract_object('["a","b"]') }
         .to raise_error(JSON::ParserError, /top-level JSON object/)

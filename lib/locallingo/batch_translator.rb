@@ -2,6 +2,8 @@
 
 require "json"
 
+require_relative "request_retry"
+
 module Locallingo
   # Sends keys to the provider in batches and collects the translations.
   #
@@ -15,10 +17,12 @@ module Locallingo
   #   one-key reply could not be parsed are not.
   # - A value the `accept` callable rejects is treated like an omitted key: it
   #   joins those rounds, and is reported with its reason if still rejected.
+  #   So is a value that is not text (`{ "error" => "JSON::ParserError" }`), and,
+  #   without a reason, a blank one for a text that is not.
   class BatchTranslator
-    MAX_RETRIES = 3
+    include RequestRetry
+
     MAX_MISSING_RETRIES = 2
-    BASE_SLEEP_DURATION = 1.0
 
     # The translations accepted so far by the last #call, and the reasons of
     # the keys it could not translate (see #call).
@@ -101,8 +105,22 @@ module Locallingo
     def collect(keys, reply)
       @requested.concat(keys)
       keys.each do |key|
-        @translations[key] = reply[key] if !reply[key].to_s.empty? && accepted?(key, reply[key])
+        @translations[key] = reply[key] if text?(key, reply[key]) && accepted?(key, reply[key])
       end
+    end
+
+    # A nested object or a number would be written as the translation, and a
+    # blank one would read as translated.
+    def text?(key, value)
+      return false if value.nil?
+
+      unless value.is_a?(String)
+        @rejections[key] = { "error" => JSON::ParserError.name }
+        log("  Rejected #{key}: expected text, got #{value.class}", level: :warn)
+        return false
+      end
+
+      !value.strip.empty? || (!value.empty? && @source[key].to_s.strip.empty?)
     end
 
     def accepted?(key, value)
@@ -161,28 +179,20 @@ module Locallingo
     def clear_reasons(payload) = payload.each_key { |key| @rejections.delete(key) }
 
     def request_batch(payload)
-      retries = 0
-      begin
-        result = @provider.chat(model: @model, instructions: @instructions, payload:)
-        clear_reasons(payload)
-        log("  Batch translated: #{result.keys.size}/#{payload.keys.size} keys")
-        result
-      rescue JSON::ParserError
-        raise
-      rescue StandardError => e
-        raise if @provider.permanent_error?(e)
-
-        retries += 1
-        if retries < MAX_RETRIES
-          sleep_duration = BASE_SLEEP_DURATION * (2**retries)
-          log("  Batch failed (attempt #{retries}), retrying in #{sleep_duration}s: #{e.message}", level: :warn)
-          sleep(sleep_duration)
-          retry
-        end
-        log("  Translation batch failed after #{MAX_RETRIES} retries: #{e.message}", level: :error)
-        payload.each_key { |key| @rejections[key] = { "error" => e.class.name } }
-        {}
+      result = with_retries(@provider) do
+        @provider.chat(model: @model, instructions: @instructions, payload:)
       end
+      clear_reasons(payload)
+      log("  Batch translated: #{result.keys.size}/#{payload.keys.size} keys")
+      result
+    rescue JSON::ParserError
+      raise
+    rescue StandardError => e
+      raise if @provider.permanent_error?(e)
+
+      log("  Translation batch failed after #{MAX_RETRIES} retries: #{e.message}", level: :error)
+      payload.each_key { |key| @rejections[key] = { "error" => e.class.name } }
+      {}
     end
 
     def log(message, level: :info) = @log.call(message, level:)

@@ -137,7 +137,9 @@ module Locallingo
     # names what changed. A run with `force_keys` touches only the named keys.
     # Provider credentials are needed only when there is a key to translate.
     # A permanent provider error (spent quota, refused key) is raised after the
-    # keys translated before it, and their state, are written.
+    # keys translated before it, and their state, are written. A `force_keys`
+    # key the source locale does not have, or an exceptions file that cannot be
+    # read, raises before anything is translated.
     def translate!(locale: nil, force: false, force_keys: [], include_manual: false)
       @glossary = Glossary.new(config.glossary)
       @rejections = {}
@@ -145,6 +147,7 @@ module Locallingo
       @failed = {}
 
       source = load_source_translations
+      ensure_force_keys_exist!(source, force_keys) unless force
       # Every locale's state is read before the first provider call, so a
       # corrupted or duplicated entry stops the run before anything is written.
       plans = locales_to_process(locale).map do |target_locale|
@@ -227,9 +230,10 @@ module Locallingo
     end
 
     # Run the configured after_translate hook commands (from the app root, in
-    # the child process only: the process-wide cwd is never changed).
+    # the child process only: the process-wide cwd is never changed). A failing
+    # one does not stop the next. Returns the commands that failed.
     def run_after_translate_hooks
-      config.after_translate.each do |command|
+      config.after_translate.reject do |command|
         log("Running: #{command}")
         system(command, chdir: config.root_path)
       end
@@ -311,9 +315,12 @@ module Locallingo
 
       matched = plans.flat_map { |_, _, _, accepted| accepted }
       missing = keys - matched
-      return if missing.empty?
+      raise Error, "accept-edits: key(s) not found in any target locale: #{missing.join(", ")}" if missing.any?
+    end
 
-      raise Error, "accept-edits: key(s) not found in any target locale: #{missing.join(", ")}"
+    def ensure_force_keys_exist!(source, force_keys)
+      unknown = force_keys - source.keys
+      raise Error, "translate: key(s) not found in #{config.source_locale}: #{unknown.join(", ")}" if unknown.any?
     end
 
     # What to translate for +locale+, and its state brought in step with its
@@ -323,8 +330,8 @@ module Locallingo
       if force_keys.any? && !force
         # Every named key may be manual: then translate nothing rather than
         # falling back to the missing/outdated keys nobody asked for.
-        named = resolve_force_keys(source, force_keys, locale_state, include_manual:, locale:)
-        return Plan.new(locale:, state: locale_state, changes: nil, keys: named & source.keys)
+        keys = resolve_force_keys(source, force_keys, locale_state, include_manual:, locale:).uniq
+        return Plan.new(locale:, state: locale_state, changes: nil, keys:)
       end
 
       target = load_locale_translations(locale)
@@ -448,15 +455,13 @@ module Locallingo
 
     def load_exceptions(locale)
       exception_file = File.join(config.exceptions_dir, "#{locale}.yml")
-      return {} unless File.exist?(exception_file)
-
-      content = YAML.load_file(exception_file)
+      content = YAML.load_file(exception_file) if File.exist?(exception_file)
       return {} unless content.is_a?(Hash) && content[locale]
 
       KeyFlattener.flatten(content[locale])
     rescue StandardError => e
-      log("  Failed to load exceptions for #{locale}: #{e.message}", level: :warn)
-      {}
+      # Ignoring the file would translate the very keys it excludes.
+      raise Error, "Cannot read the exceptions file #{exception_file}: #{e.message}"
     end
 
     def build_logger

@@ -96,6 +96,10 @@ class Views::Docs::Pages::Cli < DocsUI::Page
         `after_translate` hooks still run. Under `--dry-run` nothing is written,
         no hooks run, and failures are reported with exit code `0`.
 
+        A failing `after_translate` hook is named and makes `translate` return `1`
+        too; the hooks after it still run. A `--force-key` the source locale does
+        not have returns `1` before anything is translated.
+
         A provider error that no retry can fix (a spent quota or balance, a
         refused key, no access to the model) stops `translate` on the first
         request that meets it: the batches translated before it are written, the

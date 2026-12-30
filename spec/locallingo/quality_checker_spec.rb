@@ -71,6 +71,27 @@ RSpec.describe Locallingo::QualityChecker do
       end
     end
 
+    it "applies every fix of one text, also in a file named after the locale alone" do
+      config = { "quality" => { "british_spellings" => true } }
+      with_app(config:, locales: { "en" => { "ui" => { "b" => "color" } } }) do |root|
+        file = File.join(root, "config/locales/en.yml")
+        File.write(file, { "en" => { "a" => "You can not pick a color" } }.to_yaml)
+
+        expect(checker_for(root).fix!(locale: "en")).to eq(fixed: 2, skipped: 1)
+        expect(YAML.load_file(file)).to eq("en" => { "a" => "You cannot pick a colour" })
+      end
+    end
+
+    it "counts and names a fixable suggestion whose text is folded in the file" do
+      text = "You can not #{"go there " * 12}today"
+      with_app(locales: { "en" => { "ui" => { "a" => text } } }) do |root|
+        result = nil
+        expect { result = checker_for(root).fix!(locale: "en") }.to output(/Not fixed: ui\.a/).to_stderr
+        expect(result[:fixed]).to eq(0)
+        expect(result[:skipped]).to eq(checker_for(root).check(locale: "en").size)
+      end
+    end
+
     it "does not write when dry_run is true" do
       with_app(locales: { "en" => { "ui" => { "a" => "You can not go" } } }) do |root|
         before = File.read(File.join(root, "config/locales/ui.en.yml"))
@@ -269,6 +290,7 @@ RSpec.describe Locallingo::QualityChecker do
 
     it "still returns the static findings, with a warning, after a transient provider error" do
       require "ruby_llm"
+      stub_const("Locallingo::RequestRetry::BASE_SLEEP_DURATION", 0)
       stub_llm_chat { |**| raise RubyLLM::ServerError, "boom" }
 
       bare_checker do |checker|
@@ -290,6 +312,144 @@ RSpec.describe Locallingo::QualityChecker do
         expect(checker.check_key("ui.nope", "en")).to eq([{ key: "ui.nope", error: "Key not found" }])
       end
     end
+  end
+
+  describe "#unreviewed" do
+    before do
+      require "ruby_llm"
+      stub_const("Locallingo::RequestRetry::BASE_SLEEP_DURATION", 0)
+    end
+
+    let(:locales) { { "en" => { "ui" => { "a" => "You can not go", "b" => "Bye" } } } }
+    let(:overloaded) { { "error" => "RubyLLM::OverloadedError" } }
+
+    def with_checker
+      with_app(locales:) { |root| yield checker_for(root) }
+    end
+
+    it "is empty before any call, after a complete review and after a run without the AI pass" do
+      stub_llm_chat { |**| {} }
+      with_checker do |checker|
+        expect(checker.unreviewed).to eq({})
+        checker.check_texts({ "a" => "Hi" }, locale: "en", use_ai: true)
+        expect(checker.unreviewed).to eq({})
+        checker.check(locale: "en")
+        expect(checker.unreviewed).to eq({})
+      end
+    end
+
+    it "is empty, with the findings returned, when a transient error clears within the retries" do
+      calls = 0
+      stub_llm_chat do |**|
+        calls += 1
+        raise RubyLLM::OverloadedError, "overloaded" if calls < 3
+
+        { "a" => { "issue" => "terse", "suggestion" => "Hello", "severity" => "warning" } }
+      end
+      with_checker do |checker|
+        found = checker.check_texts({ "a" => "Hi" }, locale: "en", use_ai: true)
+        expect(found).to eq([{ key: "a", text: "Hi", locale: "en", source: :ai, issue: "terse",
+                               suggestion: "Hello", severity: :warning }])
+        expect(checker.unreviewed).to eq({})
+      end
+    end
+
+    it "names every key sent, from all three methods, when the retries are spent" do
+      stub_llm_chat { |**| raise RubyLLM::OverloadedError, "overloaded" }
+      with_checker do |checker|
+        found = checker.check_texts({ a: "You can not go", "b" => "Bye" }, locale: "en", use_ai: true)
+        expect(found.map { |s| s[:source] }.uniq).to eq([:static])
+        expect(checker.unreviewed).to eq("a" => overloaded, "b" => overloaded)
+
+        checker.check(locale: "en", use_ai: true)
+        expect(checker.unreviewed).to eq("ui.a" => overloaded, "ui.b" => overloaded)
+
+        checker.check_key("ui.b", "en", use_ai: true)
+        expect(checker.unreviewed).to eq("ui.b" => overloaded)
+      end
+    end
+
+    it "is reset by the next call, also one that finds no text or raises" do
+      stub_llm_chat { |**| raise RubyLLM::OverloadedError, "overloaded" }
+      with_checker do |checker|
+        resets = [-> { checker.check_key("ui.nope", "en", use_ai: true) },
+                  -> { checker.check_texts({}, locale: "en", use_ai: true) },
+                  -> { checker.check(locale: "en", prefix: "nope.") }]
+        resets.each do |call|
+          checker.check_texts({ "a" => "Hi" }, locale: "en", use_ai: true)
+          expect(checker.unreviewed).not_to be_empty
+          begin
+            call.call
+          rescue Locallingo::Error => e
+            expect(e.message).to include("No keys match")
+          end
+          expect(checker.unreviewed).to eq({})
+        end
+      end
+    end
+
+    it "names every key when the credentials are missing, without raising" do
+      stub_llm_missing_credentials
+      with_checker do |checker|
+        checker.check(locale: "en", use_ai: true)
+        missing = { "error" => "Locallingo::MissingCredentialsError" }
+        expect(checker.unreviewed).to eq("ui.a" => missing, "ui.b" => missing)
+      end
+    end
+
+    it "names every key when a permanent error is raised" do
+      stub_llm_chat { |**| raise RubyLLM::PaymentRequiredError, "balance" }
+      with_checker do |checker|
+        expect { checker.check(locale: "en", use_ai: true) }.to raise_error(RubyLLM::PaymentRequiredError)
+        expect(checker.unreviewed.keys).to contain_exactly("ui.a", "ui.b")
+      end
+    end
+
+    it "names a value that is not a String, and leaves nil out" do
+      payloads = []
+      stub_llm_chat do |payload:, **|
+        payloads << payload
+        {}
+      end
+      with_checker do |checker|
+        checker.check_texts({ "a" => "Hi", "b" => { "c" => "Bye" }, "d" => nil }, locale: "en", use_ai: true)
+        expect(payloads).to eq([{ "a" => "Hi" }])
+        expect(checker.unreviewed).to eq("b" => { "error" => "TypeError" })
+      end
+    end
+
+    it "names every key of a reply cut off after its first entry" do
+      cut = '{"a": {"issue": "x", "suggestion": "y", "severity": "info"}, "b": {"issue": "tr'
+      context = RubyLLM.context { |c| c.openai_api_key = "key" }
+      conversation = double
+      allow(conversation).to receive_messages(with_instructions: conversation, ask: double(content: cut))
+      allow(context).to receive(:chat).and_return(conversation)
+      with_app(locales:) do |root|
+        checker = checker_for(root, context:)
+        expect(checker.suggest_improvements({ "a" => "Hi", "b" => "Bye" }, "en")).to eq([])
+        expect(checker.unreviewed.keys).to contain_exactly("a", "b")
+      end
+    end
+  end
+
+  it "raises a broken glossary instead of reporting a failed review" do
+    stub_llm_chat { |**| {} }
+    with_app(config: { "glossary" => { "x" => 1 } }, locales: { "en" => { "ui" => { "a" => "Hi" } } }) do |root|
+      expect { checker_for(root).check(locale: "en", use_ai: true) }.to raise_error(Locallingo::Error)
+    end
+  end
+
+  it "sends no request for a configured locale without texts, and raises for an unknown one" do
+    calls = 0
+    stub_llm_chat do |**|
+      calls += 1
+      {}
+    end
+    with_app(locales: { "en" => { "ui" => { "a" => "Hi" } } }) do |root|
+      expect(checker_for(root).check(locale: "de", use_ai: true)).to eq([])
+      expect { checker_for(root).check(locale: "dd") }.to raise_error(Locallingo::Error, /No translations found for dd/)
+    end
+    expect(calls).to eq(0)
   end
 
   describe "context:" do

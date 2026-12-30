@@ -14,8 +14,11 @@ module Locallingo
   # surrounding prose — very likely here, since the translation prompts are all
   # about preserving `%{placeholder}`s the model may echo — extends the captured
   # span past the real object and JSON.parse raises. So we try, in order: the
-  # whole string, a fenced block, then a brace-balanced scan from the first `{`
-  # that respects string literals and escapes.
+  # whole string, a fenced block, then a brace-balanced scan that respects
+  # string literals and escapes, and merges the objects it finds.
+  #
+  # An object that is cut off or invalid is never searched for a smaller one
+  # inside it: that would pass a fragment of a truncated reply off as all of it.
   module JsonExtraction
     module_function
 
@@ -27,7 +30,7 @@ module Locallingo
       fenced = fenced_block(text)
       parsed = try_parse(text) ||
                try_parse(fenced) ||
-               first_balanced_object(text) ||
+               scanned_objects(text) ||
                raise_parse_error(text, fenced)
 
       # Both callers treat the result as a key->value Hash, so reject a
@@ -59,24 +62,28 @@ module Locallingo
     end
 
     def fenced_block(text)
-      text[/```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```/m, 1]
+      blocks = text.scan(/```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```/m)
+      blocks.first&.first if blocks.size == 1
     end
 
-    # Try each `{` in the text as a candidate object start (prose can contain
-    # stray braces — e.g. a `%{name}` placeholder echoed before the real JSON),
-    # and return the first balanced span that parses as a JSON object.
-    def first_balanced_object(text)
+    # The top-level objects in the text, merged, or nil when there is none.
+    # A brace that opens no JSON object (e.g. a `%{name}` placeholder echoed in
+    # prose) is passed over; one that does (`{"`) but cannot be read makes the
+    # whole reply unreadable.
+    def scanned_objects(text)
+      found = nil
       offset = text.index("{")
 
       while offset
         candidate = balanced_object(text, offset)
-        parsed = try_parse(candidate) if candidate
-        return parsed unless parsed.nil?
+        parsed = try_parse(candidate)
+        return nil if parsed.nil? && text.match?(/\G\{\s*"/, offset)
 
-        offset = text.index("{", offset + 1)
+        found = (found || {}).merge(parsed) if parsed
+        offset = text.index("{", offset + (candidate ? candidate.length : 1))
       end
 
-      nil
+      found
     end
 
     # Scan from `start` tracking brace depth, ignoring braces inside string

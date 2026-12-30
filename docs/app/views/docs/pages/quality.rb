@@ -86,6 +86,15 @@ class Views::Docs::Pages::Quality < DocsUI::Page
         `language_guides` entry, so the review checks the same style rules the
         translation followed. Needs provider credentials; without them it warns
         and skips.
+
+        A failed request is retried. What still could not be reviewed is counted
+        with its reason, so it never reads as "no issues":
+
+        `⚠️ The AI pass did not review 2 keys (RubyLLM::OverloadedError: 2)`
+
+        With `--json` that line goes to stderr. The exit code does not change. In
+        Ruby, `QualityChecker#unreviewed` holds the keys:
+        `{ "title" => { "error" => "RubyLLM::OverloadedError" } }`.
       MD
     end
   end
@@ -95,7 +104,9 @@ class Views::Docs::Pages::Quality < DocsUI::Page
       md <<~'MD'
         `fix-quality` rewrites the *fixable* suggestions — the universal fixes
         (`can not → cannot`) and British spellings — back into the locale files,
-        preserving the original case. Preview first with `--dry-run`.
+        preserving the original case. Preview first with `--dry-run`. A text
+        that its file folds over several lines is not rewritten: it is named and
+        counted as skipped.
       MD
       DocsUI::Code(<<~'BASH', filename: "shell")
         bin/lingo fix-quality --locale en --dry-run
