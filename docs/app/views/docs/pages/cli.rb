@@ -95,6 +95,13 @@ class Views::Docs::Pages::Cli < DocsUI::Page
         `--dry-run`, the keys that were translated are still written and the
         `after_translate` hooks still run. Under `--dry-run` nothing is written,
         no hooks run, and failures are reported with exit code `0`.
+
+        A provider error that no retry can fix (a spent quota or balance, a
+        refused key, no access to the model) stops `translate` on the first
+        request that meets it: the batches translated before it are written, the
+        hooks run, the error is printed once and the exit code is `1`, also under
+        `--dry-run`. `quality --ai` prints it and returns `1` too.
+
         Appending `|| true` restores the old always-`0` behaviour, but it also
         hides every other failure, such as missing credentials or a broken
         `.locallingo.yml`.

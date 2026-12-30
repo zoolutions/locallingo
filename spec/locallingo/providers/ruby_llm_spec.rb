@@ -229,4 +229,42 @@ RSpec.describe Locallingo::Providers::RubyLLM do
         .to raise_error(Locallingo::MissingCredentialsError, /RubyLLM context has no anthropic_api_key/)
     end
   end
+
+  describe "#permanent_error?" do
+    let(:provider) { described_class.new(provider: :openai) }
+
+    def response(body) = Struct.new(:status, :body).new(429, body)
+
+    before { require "ruby_llm" }
+
+    it "is true for the errors no retry can fix" do
+      errors = [RubyLLM::PaymentRequiredError, RubyLLM::UnauthorizedError, RubyLLM::ForbiddenError,
+                RubyLLM::ConfigurationError].map { |type| type.new("refused") }
+
+      expect(errors.map { |error| provider.permanent_error?(error) }).to all(be(true))
+    end
+
+    it "is true for a spent quota the provider reports as a rate limit" do
+      error = { "error" => { "message" => "You exceeded your current quota", "code" => "insufficient_quota" } }
+
+      [error, JSON.generate(error)].each do |body|
+        expect(provider.permanent_error?(RubyLLM::RateLimitError.new("quota", response: response(body)))).to be(true)
+      end
+    end
+
+    it "is false for errors a retry can fix" do
+      limited = response({ "error" => { "code" => "rate_limit_exceeded" } })
+      errors = [RubyLLM::RateLimitError.new("slow down"), RubyLLM::RateLimitError.new("slow down", response: limited),
+                RubyLLM::ServerError.new, RubyLLM::ServiceUnavailableError.new, RubyLLM::OverloadedError.new,
+                StandardError.new("timeout")]
+
+      expect(errors.map { |error| provider.permanent_error?(error) }).to all(be(false))
+    end
+
+    it "is false while ruby_llm is not loaded" do
+      hide_const("RubyLLM")
+
+      expect(described_class.permanent_error?(StandardError.new)).to be(false)
+    end
+  end
 end

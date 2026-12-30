@@ -49,7 +49,8 @@ module Locallingo
     private_constant :Plan
 
     # `rejections` holds the last #translate! run's reasons per locale:
-    # `{ locale => { key => { "glossary" => [terms] } } }`. `state_changes`
+    # `{ locale => { key => { "glossary" => [terms] } } }`, or
+    # `{ "error" => class }` when the key's request failed. `state_changes`
     # holds what the last #translate! or #sync_state! pruned and recorded:
     # `{ locale => StateReconciler::Result }`.
     attr_reader :config, :dry_run, :verbose, :logger, :cli_name, :rejections, :state_changes
@@ -133,6 +134,8 @@ module Locallingo
     # StateReconciler), whether or not a key needs translating; #state_changes
     # names what changed. A run with `force_keys` touches only the named keys.
     # Provider credentials are needed only when there is a key to translate.
+    # A permanent provider error (spent quota, refused key) is raised after the
+    # keys translated before it, and their state, are written.
     def translate!(locale: nil, force: false, force_keys: [], include_manual: false)
       @glossary = Glossary.new(config.glossary)
       @rejections = {}
@@ -328,36 +331,42 @@ module Locallingo
 
     def translate_locale(source, plan)
       log("Processing #{plan.locale}...")
-      successful, failed = translate_keys(source, plan)
+      translator = batch_translator(plan.locale)
+      begin
+        translate_keys(source, plan, translator)
+      ensure
+        # Also when an error or an interrupt stops the run: these are paid for.
+        write_locale(source, plan, translator.translations)
+      end
+    end
 
+    def write_locale(source, plan, successful)
       # A key that was translated has a new entry: it was not pruned or
       # recorded by this run.
       if plan.changes
         changes = @state_changes[plan.locale] = plan.changes.except(successful.keys)
         log("  State: #{changes.pruned.size} entries pruned, #{changes.recorded.size} recorded") if changes.changed?
       end
-      unless dry_run || (successful.empty? && !plan.changes&.changed?)
-        merge_translations(plan.locale, successful)
-        update_locale_state(source, plan.state, successful)
-        save_state(plan.locale, plan.state)
-      end
-      failed
+      return if dry_run || (successful.empty? && !plan.changes&.changed?)
+
+      merge_translations(plan.locale, successful)
+      update_locale_state(source, plan.state, successful)
+      save_state(plan.locale, plan.state)
     end
 
-    # Returns the translations that passed and the keys that failed.
-    def translate_keys(source, plan)
+    # Returns the keys that failed; the translator holds the translations.
+    def translate_keys(source, plan, translator)
       @rejections[plan.locale] = {}
       if plan.keys.empty?
         log("  No keys to translate for #{plan.locale}")
-        return [{}, []]
+        return []
       end
 
       log("  Translating #{plan.keys.size} keys...")
       translated, failed, @rejections[plan.locale] =
-        batch_translator(plan.locale).call(source, plan.keys, instructions: translation_prompt(plan.locale))
-      successful = translated.except(*failed)
-      log("  Completed #{plan.locale}: #{successful.size} translated, #{failed.size} failed")
-      [successful, failed]
+        translator.call(source, plan.keys, instructions: translation_prompt(plan.locale))
+      log("  Completed #{plan.locale}: #{translated.size} translated, #{failed.size} failed")
+      failed
     end
 
     def translation_prompt(locale) = Prompt.translation(config:, from: config.source_locale, to: locale)
@@ -423,19 +432,14 @@ module Locallingo
 
     def load_locale_translations(locale)
       translations = {}
-      patterns = [
-        File.join(config.locales_dir, "**", "*.#{locale}.yml"),
-        File.join(config.locales_dir, "#{locale}.yml")
-      ]
+      patterns = ["**/*.#{locale}.yml", "#{locale}.yml"].map { |name| File.join(config.locales_dir, name) }
 
-      patterns.each do |pattern|
-        Dir.glob(pattern).each do |file|
-          content = YAML.load_file(file)
-          next unless content.is_a?(Hash) && content[locale]
+      Dir.glob(patterns).each do |file|
+        content = YAML.load_file(file)
+        next unless content.is_a?(Hash) && content[locale]
 
-          KeyFlattener.flatten(content[locale]).each do |key, value|
-            translations[key] = value if value.is_a?(String)
-          end
+        KeyFlattener.flatten(content[locale]).each do |key, value|
+          translations[key] = value if value.is_a?(String)
         end
       end
 

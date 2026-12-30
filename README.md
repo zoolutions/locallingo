@@ -251,6 +251,14 @@ result.failed       # => keys that failed after retries
   built for that call from the resolved key. The global `RubyLLM.config` is
   never written, so tenants can translate concurrently.
 - `MissingCredentialsError` is raised before any call when no key is found.
+- An error no retry can fix is raised unchanged on the first request, and the
+  translations of earlier batches in that call are lost:
+  `RubyLLM::PaymentRequiredError`, `UnauthorizedError`, `ForbiddenError`,
+  `ConfigurationError`, and a `RateLimitError` whose code is
+  `insufficient_quota` (a spent OpenAI quota). `QualityChecker#check_texts`
+  with `use_ai: true` raises the same errors.
+- Any other error is retried. When the retries are spent, the key is in
+  `failed` and `rejections[key]` is `{ "error" => "<error class>" }`.
 - `translate.max_batch_chars` (or `max_batch_chars:`) limits the source
   characters per batch (a single longer value is sent alone, not split); `translate.pause` (or `pause:`) is the sleep after each
   batch. Retries of failed or omitted keys keep their own backoff.

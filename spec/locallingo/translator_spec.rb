@@ -303,4 +303,30 @@ RSpec.describe Locallingo::Translator do
       expect(calls).to be_empty
     end
   end
+
+  describe "provider errors" do
+    before { require "ruby_llm" }
+
+    it "raises a permanent error unchanged after one request" do
+      [RubyLLM::PaymentRequiredError, RubyLLM::UnauthorizedError, RubyLLM::ForbiddenError].each do |type|
+        calls.clear
+        error = type.new("refused")
+        stub_chat { raise error }
+
+        expect { build.translate(texts, from: "en", to: "de") }.to raise_error(error)
+        expect(calls.size).to eq(1)
+      end
+    end
+
+    it "retries a transient error, then names it in the rejections" do
+      stub_const("Locallingo::BatchTranslator::BASE_SLEEP_DURATION", 0)
+      stub_chat { raise RubyLLM::ServerError, "boom" }
+
+      result = build.translate({ "title" => "Hello" }, from: "en", to: "de")
+
+      expect(calls.size).to eq(9)
+      expect(result.failed).to eq(["title"])
+      expect(result.rejections).to eq("title" => { "error" => "RubyLLM::ServerError" })
+    end
+  end
 end

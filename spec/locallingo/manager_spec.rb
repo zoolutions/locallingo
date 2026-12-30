@@ -186,6 +186,74 @@ RSpec.describe Locallingo::Manager do
       end
     end
 
+    describe "a permanent provider error" do
+      let(:error) { RubyLLM::PaymentRequiredError.new("credit balance is too low") }
+      let(:config) { { "target_locales" => %w[de fr], "translate" => { "batch_size" => 3 } } }
+      let(:calls) { [] }
+
+      before do
+        require "ruby_llm"
+        stub_llm_chat do |payload:, **|
+          calls << payload.keys
+          raise error if payload.key?("g.d")
+
+          payload.transform_values { |v| "DE:#{v}" }
+        end
+      end
+
+      it "writes the finished batches and their state, then raises before any other request" do
+        with_app(config:, locales:) do |root|
+          write_state(root, "g.de.json", "g.gone" => { "source_hash" => "1", "target_hash" => "2" })
+          manager = described_class.new(config: config_for(root))
+
+          expect { manager.translate! }.to raise_error(error)
+
+          expect(calls).to eq([%w[g.a g.b g.c], %w[g.d g.e g.f]])
+          expect(de_values(root)).to eq(%w[a b c].to_h { |k| [k, "DE:Text #{k}"] })
+          expect(read_state(root, "g.de.json").keys).to match_array(%w[g.a g.b g.c])
+          expect(manager.state_changes["de"].pruned).to eq(["g.gone"])
+          expect(Dir.glob(File.join(root, "**", "g.fr.*"))).to be_empty
+        end
+      end
+
+      it "continues with the keys that are left on the next run" do
+        with_app(config: config.merge("target_locales" => %w[de]), locales:) do |root|
+          expect { described_class.new(config: config_for(root)).translate! }.to raise_error(error)
+          calls.clear
+          stub_llm_chat do |payload:, **|
+            calls << payload.keys
+            payload.transform_values { |v| "DE:#{v}" }
+          end
+
+          expect(described_class.new(config: config_for(root)).translate!).to eq("de" => [])
+          expect(calls.flatten).to eq(%w[g.d g.e g.f g.g g.h])
+        end
+      end
+
+      it "writes the finished batches when the run is interrupted too" do
+        with_app(config:, locales:) do |root|
+          stub_llm_chat do |payload:, **|
+            raise Interrupt if payload.key?("g.d")
+
+            payload.transform_values { |v| "DE:#{v}" }
+          end
+
+          expect { described_class.new(config: config_for(root)).translate! }.to raise_error(Interrupt)
+          expect(de_values(root).keys).to eq(%w[a b c])
+          expect(read_state(root, "g.de.json").keys).to eq(%w[g.a g.b g.c])
+        end
+      end
+
+      it "writes nothing on a dry run" do
+        with_app(config:, locales:) do |root|
+          expect { described_class.new(config: config_for(root), dry_run: true).translate! }.to raise_error(error)
+
+          expect(de_values(root)).to eq({})
+          expect(Dir.glob(File.join(root, ".i18n-state", "*.json"))).to be_empty
+        end
+      end
+    end
+
     it "returns an empty failure list for a locale with nothing to translate" do
       with_app(config: { "target_locales" => %w[de] },
                locales: { "en" => { "g" => { "a" => "A" } }, "de" => { "g" => { "a" => "A-de" } } }) do |root|

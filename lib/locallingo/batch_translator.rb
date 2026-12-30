@@ -5,7 +5,9 @@ require "json"
 module Locallingo
   # Sends keys to the provider in batches and collects the translations.
   #
-  # - Transport/API errors retry the same payload with backoff.
+  # - Transport/API errors retry the same payload with backoff. A permanent one
+  #   (the provider's `permanent_error?`) is raised on the first request;
+  #   `translations` then holds what was translated before it.
   # - A reply that cannot be parsed is never resent as-is: one bad value (e.g.
   #   an unescaped quote) would fail it again. The batch is halved instead,
   #   down to single keys, so a bad value costs only its own key.
@@ -17,6 +19,9 @@ module Locallingo
     MAX_RETRIES = 3
     MAX_MISSING_RETRIES = 2
     BASE_SLEEP_DURATION = 1.0
+
+    # The translations accepted so far by the last #call.
+    attr_reader :translations
 
     # `log` is called as `log.call(message, level: :info)`.
     #
@@ -34,37 +39,35 @@ module Locallingo
       @pause = pause
       @log = log
       @accept = accept
+      @translations = {}
     end
 
     # Translates `keys` (looked up in `source`) and returns
     # `[translations, failed_keys, rejections]`; `rejections` maps each failed
-    # key whose reply in its last round `accept` rejected to the reason.
+    # key whose reply in its last round `accept` rejected to the reason, and
+    # each whose request failed in it to `{ "error" => "<error class>" }`.
     def call(source, keys, instructions:)
       @source = source
       @instructions = instructions
       @unparseable = []
       @rejections = {}
+      @translations = {}
 
-      translated, missing = translate_keys(keys)
-      missing = retry_missing(translated, missing)
-
-      failed = missing + @unparseable
+      failed = retry_missing(translate_keys(keys)) + @unparseable
       report_failed(failed)
-      [translated, failed, @rejections]
+      [@translations, failed, @rejections]
     end
 
     private
 
-    def retry_missing(translated, missing)
+    def retry_missing(missing)
       missing -= @unparseable
       round = 0
       while missing.any? && round < MAX_MISSING_RETRIES
         round += 1
         log("  Retry round #{round}: #{missing.size} keys remaining...")
         sleep(BASE_SLEEP_DURATION * (2**round))
-        retried, missing = translate_keys(missing)
-        translated.merge!(retried)
-        missing -= @unparseable
+        missing = translate_keys(missing) - @unparseable
       end
       missing
     end
@@ -76,24 +79,22 @@ module Locallingo
       failed.each { |key| log("    - #{key}", level: :warn) }
     end
 
+    # Returns the keys that got no accepted translation.
     def translate_keys(keys)
-      translations = {}
-      failed = []
-
       batches(keys).each do |batch|
-        result = translate_batch(batch.to_h { |key| [key, @source[key]] })
-        batch.each do |key|
-          @rejections.delete(key)
-          if result.key?(key) && !result[key].to_s.empty? && accepted?(key, result[key])
-            translations[key] = result[key]
-          else
-            failed << key
-          end
-        end
+        batch.each { |key| @rejections.delete(key) }
+        translate_batch(batch.to_h { |key| [key, @source[key]] })
         sleep(@pause) if @pause.positive?
       end
 
-      [translations, failed]
+      keys.reject { |key| @translations.key?(key) }
+    end
+
+    # Per reply, so what one request translated outlives an error in the next.
+    def collect(keys, reply)
+      keys.each do |key|
+        @translations[key] = reply[key] if !reply[key].to_s.empty? && accepted?(key, reply[key])
+      end
     end
 
     def accepted?(key, value)
@@ -125,24 +126,24 @@ module Locallingo
     def chars(batch) = batch.sum { |key| @source[key].to_s.length }
 
     def translate_batch(payload)
-      return {} if payload.empty?
+      return if payload.empty?
 
-      request_batch(payload)
+      reply = request_batch(payload)
     rescue JSON::ParserError => e
       split_unparseable_batch(payload, e)
+    else
+      collect(payload.keys, reply) if reply
     end
 
     def split_unparseable_batch(payload, error)
       if payload.size == 1
         log("  Unparseable reply for #{payload.keys.first}: #{error.message}", level: :error)
         @unparseable.concat(payload.keys)
-        return {}
+        return
       end
 
       log("  Unparseable reply for #{payload.size} keys, splitting the batch: #{error.message}", level: :warn)
-      payload.each_slice((payload.size / 2.0).ceil).with_object({}) do |half, result|
-        result.merge!(translate_batch(half.to_h))
-      end
+      payload.each_slice((payload.size / 2.0).ceil) { |half| translate_batch(half.to_h) }
     end
 
     def request_batch(payload)
@@ -154,6 +155,8 @@ module Locallingo
       rescue JSON::ParserError
         raise
       rescue StandardError => e
+        raise if @provider.permanent_error?(e)
+
         retries += 1
         if retries < MAX_RETRIES
           sleep_duration = BASE_SLEEP_DURATION * (2**retries)
@@ -162,7 +165,8 @@ module Locallingo
           retry
         end
         log("  Translation batch failed after #{MAX_RETRIES} retries: #{e.message}", level: :error)
-        {}
+        payload.each_key { |key| @rejections[key] = { "error" => e.class.name } }
+        nil
       end
     end
 

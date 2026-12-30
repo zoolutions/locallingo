@@ -4,12 +4,14 @@ require "spec_helper"
 
 RSpec.describe Locallingo::BatchTranslator do
   # A provider double whose #chat records each payload and answers via the block.
+  # Its one permanent error is SecurityError.
   def build_provider(calls)
     provider = Object.new
     provider.define_singleton_method(:chat) do |payload:, **|
       calls << payload.keys
       yield(payload)
     end
+    provider.define_singleton_method(:permanent_error?) { |error| error.is_a?(SecurityError) }
     provider
   end
 
@@ -70,6 +72,97 @@ RSpec.describe Locallingo::BatchTranslator do
     expect(failed).to eq(["a"])
     # Each of the 1 + MAX_MISSING_RETRIES rounds retries MAX_RETRIES times.
     expect(calls.size).to eq(described_class::MAX_RETRIES * (1 + described_class::MAX_MISSING_RETRIES))
+  end
+
+  it "names the class of the transient error that spent the retries in the rejections" do
+    provider = build_provider(calls) do |payload|
+      raise IOError, "timeout" if payload.key?("b")
+
+      payload.transform_values { |v| "DE:#{v}" }
+    end
+
+    _translated, failed, rejections = build_translator(provider, batch_size: 1)
+                                      .call(source.slice("a", "b"), %w[a b], instructions: "x")
+
+    expect(failed).to eq(["b"])
+    expect(rejections).to eq("b" => { "error" => "IOError" })
+  end
+
+  it "names the error only for the half of a split batch that met it" do
+    provider = build_provider(calls) do |payload|
+      raise JSON::ParserError, "unexpected token" if payload.size == 2
+      raise IOError, "timeout" if payload.key?("b")
+
+      payload.transform_values { |v| "DE:#{v}" }
+    end
+
+    translated, failed, rejections = build_translator(provider)
+                                     .call(source.slice("a", "b"), %w[a b], instructions: "x")
+
+    expect(translated).to eq("a" => "DE:Text a")
+    expect(failed).to eq(["b"])
+    expect(rejections).to eq("b" => { "error" => "IOError" })
+  end
+
+  it "drops the error once a later round is answered" do
+    provider = build_provider(calls) do |payload|
+      raise IOError, "timeout" if calls.size <= described_class::MAX_RETRIES
+
+      calls.size == described_class::MAX_RETRIES + 1 ? { "a" => "DE:A" } : payload.slice("none")
+    end
+
+    translated, failed, rejections = build_translator(provider)
+                                     .call(source.slice("a", "b"), %w[a b], instructions: "x")
+
+    expect(translated).to eq("a" => "DE:A")
+    expect(failed).to eq(["b"])
+    expect(rejections).to eq({})
+  end
+
+  describe "a permanent error" do
+    it "is raised unchanged on the first request, without a sleep" do
+      error = SecurityError.new("credit balance is too low")
+      translator = build_translator(build_provider(calls) { raise error })
+
+      expect { translator.call(source, source.keys, instructions: "x") }.to raise_error(error)
+
+      expect(calls.size).to eq(1)
+      expect(translator).not_to have_received(:sleep)
+    end
+
+    it "logs nothing: the caller reports it" do
+      logged = []
+      translator = described_class.new(provider: build_provider(calls) { raise SecurityError, "refused" }, model: "m",
+                                       batch_size: 1, log: ->(message, **) { logged << message })
+
+      expect { translator.call(source, source.keys, instructions: "x") }.to raise_error(SecurityError)
+      expect(logged).to be_empty
+    end
+
+    it "leaves the translations accepted before it readable" do
+      provider = build_provider(calls) do |payload|
+        raise SecurityError, "refused" if payload.key?("e")
+
+        payload.transform_values { |v| "DE:#{v}" }
+      end
+      translator = build_translator(provider, batch_size: 2)
+
+      expect { translator.call(source, source.keys, instructions: "x") }.to raise_error(SecurityError)
+      expect(translator.translations).to eq(%w[a b c d].to_h { |key| [key, "DE:Text #{key}"] })
+    end
+
+    it "keeps the answered half of a split batch" do
+      provider = build_provider(calls) do |payload|
+        raise JSON::ParserError, "unexpected token" if payload.size == 2
+        raise SecurityError, "refused" if payload.key?("b")
+
+        payload.transform_values { |v| "DE:#{v}" }
+      end
+      translator = build_translator(provider)
+
+      expect { translator.call(source.slice("a", "b"), %w[a b], instructions: "x") }.to raise_error(SecurityError)
+      expect(translator.translations).to eq("a" => "DE:Text a")
+    end
   end
 
   it "re-batches keys the model omitted" do
