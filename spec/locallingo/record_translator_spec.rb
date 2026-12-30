@@ -181,6 +181,23 @@ RSpec.describe Locallingo::RecordTranslator, :active_record do
     expect(calls.size).to eq(2)
   end
 
+  it "raises a permanent provider error; the source locales already translated stay written" do
+    require "ruby_llm"
+    written = article("title" => "Hello")
+    due = Article.create!(written_in: "sv", body: { "sv" => { "title" => "Hej" } })
+    stub_chat do |payload, reply|
+      raise RubyLLM::PaymentRequiredError, "credit balance is too low" if payload.value?("Hej")
+
+      reply
+    end
+
+    expect { described_class.new(translator:).call(Article.order(:id), to: "de") }
+      .to raise_error(RubyLLM::PaymentRequiredError)
+
+    expect(written.reload.translation_status(:de)).to eq(:current)
+    expect(due.reload.body.keys).to eq(["sv"])
+  end
+
   it "skips a due record with no translatable text" do
     stub_chat
     record = Article.create!(body: { "en" => { "n" => 2 } })

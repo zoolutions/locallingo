@@ -15,6 +15,8 @@ module Locallingo
   # model answered is skipped and left for the next run. A record with any
   # failed segment (including one whose tokens did not survive, with
   # `placeholders:`) is not written; it stays due and its paths are reported.
+  # A permanent provider error (see Translator#translate) is raised: the source
+  # locales finished before it stay written, every other record stays due.
   #
   # Records must be persisted and of one model (ids are the key prefix). This
   # class never loads ActiveRecord itself; records only need the concern.

@@ -36,7 +36,28 @@ module Locallingo
         openrouter: "OPENROUTER_API_KEY"
       }.freeze
 
+      # Errors no retry can fix: a spent balance, a refused key, no access,
+      # missing provider settings. Names, because ruby_llm is loaded lazily.
+      PERMANENT_ERRORS = %i[PaymentRequiredError UnauthorizedError ForbiddenError ConfigurationError].freeze
+
+      # The error code OpenAI-compatible providers send for a spent quota. It
+      # comes as a 429, which RubyLLM raises as a RateLimitError.
+      SPENT_QUOTA_CODE = "insufficient_quota"
+
       attr_reader :provider, :context
+
+      # True when +error+ is a provider error that sending the request again
+      # cannot fix. Callers raise it instead of retrying.
+      def self.permanent_error?(error)
+        return false unless defined?(::RubyLLM)
+
+        PERMANENT_ERRORS.any? { |name| error.is_a?(::RubyLLM.const_get(name)) } || spent_quota?(error)
+      end
+
+      def self.spent_quota?(error)
+        error.is_a?(::RubyLLM::RateLimitError) && error.response&.body.to_s.include?(SPENT_QUOTA_CODE)
+      end
+      private_class_method :spent_quota?
 
       def initialize(provider:, context: nil)
         @provider = provider.to_sym
@@ -69,6 +90,8 @@ module Locallingo
               "Locallingo.configure { |c| c.#{provider}_api_key = ... }, or add a " \
               ".locallingo.rb setup file at the project root (loaded by the CLI)."
       end
+
+      def permanent_error?(error) = self.class.permanent_error?(error)
 
       # Send +instructions+ (system prompt) + +payload+ (user message, JSON) to
       # the model and return the parsed JSON object as a Hash.

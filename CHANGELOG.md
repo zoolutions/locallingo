@@ -9,6 +9,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - Ruby 4.1 is supported and tested in CI.
 
+### Fixed
+- `Translator#translate` and `QualityChecker#check_texts(use_ai: true)` can now
+  raise: a permanent provider error is raised unchanged on the first request. It was
+  retried on a timer, then swallowed: the keys were in `failed` without a reason,
+  and `check_texts` returned no AI findings. The errors are
+  `RubyLLM::PaymentRequiredError`, `RubyLLM::UnauthorizedError`,
+  `RubyLLM::ForbiddenError`, `RubyLLM::ConfigurationError`, and a
+  `RubyLLM::RateLimitError` whose code is `insufficient_quota`.
+  `QualityChecker#check` and `#check_key` with `use_ai: true`,
+  `RecordTranslator#call` and `Manager#translate!` raise them too. A stand-in for
+  `Providers::RubyLLM`, such as a test fake, must answer `permanent_error?`. (#53)
+- `lingo translate` writes the batches translated before such an error, runs the
+  hooks (neither under `--dry-run`), lists the keys that had failed by then
+  (`Manager#failed`), prints the error once and exits 1; `lingo quality --ai`
+  prints it and exits 1. (#53)
+- An interrupted `translate` (Ctrl-C) writes the batches it had translated, except
+  under `--dry-run`. (#53)
+- A key whose request still fails after the retries has its reason in
+  `Result#rejections` and `Manager#rejections`: `{ "error" => "<error class>" }`. (#53)
+
 ## [0.8.0] - 2026-12-27
 
 ### Added

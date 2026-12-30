@@ -96,6 +96,90 @@ RSpec.describe Locallingo::CLI do
       end
     end
 
+    it "keeps the finished batches, runs the hooks, prints a permanent error once and exits 1" do
+      require "ruby_llm"
+      config = { "target_locales" => %w[de fr], "after_translate" => ["touch hook-ran"],
+                 "translate" => { "batch_size" => 1 } }
+      locales["de"]["greeting"].clear
+      with_app(config:, locales:) do |root|
+        stub_llm_chat do |payload:, **|
+          raise RubyLLM::PaymentRequiredError, "credit balance is too low" if payload.key?("greeting.bye")
+
+          payload.transform_values { |v| "DE:#{v}" }
+        end
+
+        out, err, code = run_cli(root, %w[translate -v])
+
+        expect(code).to eq(1)
+        expect(err.scan("credit balance is too low").size).to eq(1)
+        expect(err).to include("❌ Provider error (RubyLLM::PaymentRequiredError): credit balance is too low")
+        expect(out).not_to include("credit balance", "✅")
+        expect(YAML.load_file(File.join(root, "config/locales/greeting.de.yml")).dig("de", "greeting"))
+          .to eq("hi" => "DE:Hello")
+        expect(File).to exist(File.join(root, "hook-ran"))
+      end
+    end
+
+    it "lists the keys that failed in the locales finished before a permanent error" do
+      require "ruby_llm"
+      config = { "target_locales" => %w[de fr], "after_translate" => [] }
+      with_app(config:, locales:) do |root|
+        stub_llm_chat do |payload:, **|
+          raise RubyLLM::PaymentRequiredError, "credit balance is too low" if payload.key?("greeting.hi")
+
+          {}
+        end
+
+        out, err, code = run_cli(root, %w[translate])
+
+        expect(out).to include("⚠️ Translation stopped: 1 key failed", "  - de: greeting.bye")
+        expect(err).to include("credit balance is too low")
+        expect(code).to eq(1)
+      end
+    end
+
+    it "lists the keys that failed in the locale a permanent error stopped, with their reason" do
+      require "ruby_llm"
+      locales["de"]["greeting"].clear
+      config = { "target_locales" => %w[de], "after_translate" => [], "translate" => { "batch_size" => 1 },
+                 "glossary" => { "hello" => { "targets" => { "de" => "Hallo" } } } }
+      with_app(config:, locales:) do |root|
+        stub_llm_chat do |payload:, **|
+          raise RubyLLM::PaymentRequiredError, "credit balance is too low" if payload.key?("greeting.bye")
+
+          payload.transform_values { "Servus" }
+        end
+
+        out, _err, code = run_cli(root, %w[translate])
+
+        expect(out).to include("⚠️ Translation stopped: 1 key failed", "  - de: greeting.hi (glossary: hello)")
+        expect(code).to eq(1)
+      end
+    end
+
+    it "exits 1 on a permanent error under --dry-run, running no hooks and writing nothing" do
+      require "ruby_llm"
+      with_app(config: { "target_locales" => %w[de], "after_translate" => ["touch hook-ran"] }, locales:) do |root|
+        stub_llm_chat { |**| raise RubyLLM::UnauthorizedError, "invalid key" }
+
+        _out, err, code = run_cli(root, %w[translate --dry-run])
+
+        expect(err).to include("invalid key")
+        expect(code).to eq(1)
+        expect(File).not_to exist(File.join(root, "hook-ran"))
+        expect(Dir.glob(File.join(root, ".i18n-state", "*.json"))).to be_empty
+      end
+    end
+
+    it "does not hide an error that is not a provider's" do
+      with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
+        buggy = Class.new(Locallingo::Manager) { def translate!(**) = raise(NoMethodError, "a bug") }
+        stub_const("Locallingo::Manager", buggy)
+
+        expect { run_cli(root, %w[translate]) }.to raise_error(NoMethodError, "a bug")
+      end
+    end
+
     it "reports failures but exits 0 on --dry-run" do
       with_app(config: { "target_locales" => %w[de] }, locales:) do |root|
         stub_llm_chat { |**| raise JSON::ParserError, "unexpected token" }
@@ -306,6 +390,18 @@ RSpec.describe Locallingo::CLI do
         expect(keys).to include("yoga.a")
         expect(keys).not_to include("ui.c")
         expect(code).to eq(0)
+      end
+    end
+
+    it "--ai prints a permanent provider error once and exits 1" do
+      require "ruby_llm"
+      with_app(locales:) do |root|
+        stub_llm_chat { |**| raise RubyLLM::ForbiddenError, "no access to the model" }
+
+        _out, err, code = run_cli(root, %w[quality --ai])
+
+        expect(err.scan("no access to the model").size).to eq(1)
+        expect(code).to eq(1)
       end
     end
 

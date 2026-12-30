@@ -248,6 +248,37 @@ RSpec.describe Locallingo::QualityChecker do
       expect(payloads).to be_empty
     end
 
+    it "raises a permanent provider error, from #check and #check_key too" do
+      require "ruby_llm"
+      calls = 0
+      error = RubyLLM::PaymentRequiredError.new("credit balance is too low")
+      stub_llm_chat do |**|
+        calls += 1
+        raise error
+      end
+
+      with_app(locales: { "en" => { "ui" => { "msg" => "Hello" } } }) do |root|
+        checker = checker_for(root)
+
+        expect { checker.check_texts({ "a" => "Hello" }, locale: "en", use_ai: true) }.to raise_error(error)
+        expect { checker.check(locale: "en", use_ai: true) }.to raise_error(error)
+        expect { checker.check_key("ui.msg", "en", use_ai: true) }.to raise_error(error)
+      end
+      expect(calls).to eq(3)
+    end
+
+    it "still returns the static findings, with a warning, after a transient provider error" do
+      require "ruby_llm"
+      stub_llm_chat { |**| raise RubyLLM::ServerError, "boom" }
+
+      bare_checker do |checker|
+        suggestions = nil
+        expect { suggestions = checker.check_texts({ "a" => "You can not do that" }, locale: "en", use_ai: true) }
+          .to output(/AI suggestion failed: boom/).to_stderr
+        expect(suggestions.map { |s| s[:source] }.uniq).to eq([:static])
+      end
+    end
+
     it "is what #check and #check_key return for the same texts" do
       locales = { "en" => { "ui" => { "link" => "Click here to continue", "msg" => "You can not do that" } } }
       with_app(locales:) do |root|

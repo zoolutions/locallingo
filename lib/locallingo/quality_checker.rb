@@ -57,7 +57,8 @@ module Locallingo
 
     # Check a `{ key => text }` hash without reading any file: the static
     # checks on every pair, then, with +use_ai+, the AI pass over every given
-    # key (unsampled). Returns the suggestion hashes `check` returns.
+    # key (unsampled). Returns the suggestion hashes `check` returns. The AI
+    # pass raises a permanent provider error (see #suggest_improvements).
     def check_texts(texts, locale:, use_ai: false)
       texts = stringify_keys(texts).select { |_key, text| text.is_a?(String) }
       suggestions = texts.flat_map { |key, text| check_text(key, text, locale) }
@@ -81,7 +82,8 @@ module Locallingo
       { fixed: changed.size, skipped: suggestions.size - fixable.size }
     end
 
-    # AI suggestions for a batch of key=>text pairs.
+    # AI suggestions for a batch of key=>text pairs. Raises a permanent provider
+    # error (spent quota, refused key); any other error is a warning and `[]`.
     def suggest_improvements(keys_with_text, locale)
       unless @provider.credentials?
         warn "⚠️  No LLM credentials — skipping AI suggestions"
@@ -100,6 +102,8 @@ module Locallingo
         { key:, text: keys_with_text[key], locale:, source: :ai, **symbolized }
       end
     rescue StandardError => e
+      raise if @provider.permanent_error?(e)
+
       warn "⚠️  AI suggestion failed: #{e.message}"
       []
     end

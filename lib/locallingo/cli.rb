@@ -171,33 +171,60 @@ module Locallingo
     def cmd_translate(config, options)
       mgr = manager(config, options)
       puts "🔄 Translating..." if options[:verbose]
-      failed = mgr.translate!(locale: options[:locale], force: options[:force],
-                              force_keys: options[:force_keys] || [],
-                              include_manual: options.fetch(:include_manual, false))
+      failed = raising_provider_errors do
+        mgr.translate!(locale: options[:locale], force: options[:force],
+                       force_keys: options[:force_keys] || [],
+                       include_manual: options.fetch(:include_manual, false))
+      rescue StandardError => e
+        # The keys translated before it are written: they get their hooks too.
+        if Providers::RubyLLM.permanent_error?(e)
+          finish_translate(mgr, config, options)
+          report_failed(mgr.failed, mgr.rejections, "stopped")
+        end
+        raise
+      end
+      finish_translate(mgr, config, options)
+      report_translated(failed, mgr.rejections, dry_run: options[:dry_run])
+    end
+
+    # A permanent provider error is the user's to fix (key, quota, access), not
+    # a bug: one line and exit 1, like the gem's own errors, not a backtrace.
+    def raising_provider_errors
+      yield
+    rescue StandardError => e
+      raise unless Providers::RubyLLM.permanent_error?(e)
+
+      raise Error, "Provider error (#{e.class}): #{e.message}"
+    end
+
+    def finish_translate(mgr, config, options)
       unless options[:dry_run]
         puts "📝 Running post-translate hooks..."
         mgr.run_after_translate_hooks
       end
       report_state_changes(mgr.state_changes, dry_run: options[:dry_run],
                                               hint: config.validator_enabled?(:manual_edits))
-      report_translated(failed, mgr.rejections, dry_run: options[:dry_run])
     end
 
     # Hooks have already run for the keys that were written; a failed key still
     # fails the run (outside --dry-run) so CI does not ship missing translations.
     def report_translated(failed, rejections, dry_run:)
-      count = failed.values.sum(&:size)
-      if count.zero?
-        puts "✅ Translation complete!"
-      else
-        puts "⚠️ Translation finished: #{count} #{count == 1 ? "key" : "keys"} failed " \
-             "(re-run with -v for details)"
-        failed.each do |locale, keys|
-          keys.each { |key| puts "  - #{locale}: #{key}#{glossary_note(rejections.dig(locale, key))}" }
-        end
-      end
+      count = report_failed(failed, rejections, "finished")
+      puts "✅ Translation complete!" if count.zero?
       puts "(dry run - no changes made)" if dry_run
       exit 1 if count.positive? && !dry_run
+    end
+
+    # Lists the failed keys, if any, and returns how many there were.
+    def report_failed(failed, rejections, outcome)
+      count = failed.values.sum(&:size)
+      return count if count.zero?
+
+      puts "⚠️ Translation #{outcome}: #{count} #{count == 1 ? "key" : "keys"} failed (re-run with -v for details)"
+      failed.each do |locale, keys|
+        keys.each { |key| puts "  - #{locale}: #{key}#{glossary_note(rejections.dig(locale, key))}" }
+      end
+      count
     end
 
     # Names every entry the run pruned or recorded: a pruned or missing entry
@@ -241,9 +268,11 @@ module Locallingo
       locale = options[:locale] || config.source_locale
       raise Error, "--key and --prefix cannot be combined" if options[:keys] && options[:prefix]
 
-      suggestions = quality_checker(config, options).check(
-        locale:, use_ai: options[:use_ai], prefix: options[:prefix], keys: options[:keys]
-      )
+      suggestions = raising_provider_errors do
+        quality_checker(config, options).check(
+          locale:, use_ai: options[:use_ai], prefix: options[:prefix], keys: options[:keys]
+        )
+      end
       reporter.quality(suggestions, locale:)
     end
 

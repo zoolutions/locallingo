@@ -29,7 +29,8 @@ module Locallingo
   # whose tokens differ from its source's is re-requested in those rounds and,
   # if it still differs, reported in `failed` and `rejections` instead of
   # returned. A glossary entry with a target for the destination locale is
-  # enforced the same way (`rejections` reason `"glossary" => [terms]`).
+  # enforced the same way (`rejections` reason `"glossary" => [terms]`). A key
+  # whose requests kept failing has the reason `"error" => "<error class>"`.
   class Translator
     Result = Data.define(:translations, :failed, :rejections) do
       def initialize(translations:, failed:, rejections: {}) = super
@@ -47,7 +48,9 @@ module Locallingo
       @pause = pause || config.pause
     end
 
-    # Raises MissingCredentialsError before any call when no key is available.
+    # Raises MissingCredentialsError before any call when no key is available,
+    # and the provider's own error, unchanged and without a retry, when no retry
+    # can fix it: a spent quota or balance, a refused key, no access.
     def translate(texts, from:, to:, style: :ui, instructions: nil, placeholders: nil)
       patterns = placeholder_patterns(placeholders)
       glossary = Glossary.new(config.glossary)

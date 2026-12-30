@@ -5,7 +5,9 @@ require "json"
 module Locallingo
   # Sends keys to the provider in batches and collects the translations.
   #
-  # - Transport/API errors retry the same payload with backoff.
+  # - Transport/API errors retry the same payload with backoff. A permanent one
+  #   (the provider's `permanent_error?`) is raised on the first request;
+  #   `translations`, `failed` and `rejections` then hold what came before it.
   # - A reply that cannot be parsed is never resent as-is: one bad value (e.g.
   #   an unescaped quote) would fail it again. The batch is halved instead,
   #   down to single keys, so a bad value costs only its own key.
@@ -17,6 +19,10 @@ module Locallingo
     MAX_RETRIES = 3
     MAX_MISSING_RETRIES = 2
     BASE_SLEEP_DURATION = 1.0
+
+    # The translations accepted so far by the last #call, and the reasons of
+    # the keys it could not translate (see #call).
+    attr_reader :translations, :rejections
 
     # `log` is called as `log.call(message, level: :info)`.
     #
@@ -34,66 +40,69 @@ module Locallingo
       @pause = pause
       @log = log
       @accept = accept
+      reset
     end
+
+    # The keys the last #call has requested so far without a translation.
+    def failed = @requested.uniq - @translations.keys
 
     # Translates `keys` (looked up in `source`) and returns
     # `[translations, failed_keys, rejections]`; `rejections` maps each failed
-    # key whose reply in its last round `accept` rejected to the reason.
+    # key whose reply in its last round `accept` rejected to the reason, and
+    # each whose request failed in it to `{ "error" => "<error class>" }`.
     def call(source, keys, instructions:)
       @source = source
       @instructions = instructions
-      @unparseable = []
-      @rejections = {}
+      reset
 
-      translated, missing = translate_keys(keys)
-      missing = retry_missing(translated, missing)
-
-      failed = missing + @unparseable
-      report_failed(failed)
-      [translated, failed, @rejections]
+      retry_missing(translate_keys(keys))
+      report_failed
+      [@translations, failed, @rejections]
     end
 
     private
 
-    def retry_missing(translated, missing)
+    def reset
+      @requested = []
+      @unparseable = []
+      @rejections = {}
+      @translations = {}
+    end
+
+    def retry_missing(missing)
       missing -= @unparseable
       round = 0
       while missing.any? && round < MAX_MISSING_RETRIES
         round += 1
         log("  Retry round #{round}: #{missing.size} keys remaining...")
         sleep(BASE_SLEEP_DURATION * (2**round))
-        retried, missing = translate_keys(missing)
-        translated.merge!(retried)
-        missing -= @unparseable
+        missing = translate_keys(missing) - @unparseable
       end
-      missing
     end
 
-    def report_failed(failed)
+    def report_failed
       return if failed.empty?
 
       log("  WARNING: #{failed.size} keys failed after all retries:", level: :warn)
       failed.each { |key| log("    - #{key}", level: :warn) }
     end
 
+    # Returns the keys that got no accepted translation.
     def translate_keys(keys)
-      translations = {}
-      failed = []
-
       batches(keys).each do |batch|
-        result = translate_batch(batch.to_h { |key| [key, @source[key]] })
-        batch.each do |key|
-          @rejections.delete(key)
-          if result.key?(key) && !result[key].to_s.empty? && accepted?(key, result[key])
-            translations[key] = result[key]
-          else
-            failed << key
-          end
-        end
+        translate_batch(batch.to_h { |key| [key, @source[key]] })
         sleep(@pause) if @pause.positive?
       end
 
-      [translations, failed]
+      keys.reject { |key| @translations.key?(key) }
+    end
+
+    # Per reply, so what one request translated outlives an error in the next.
+    def collect(keys, reply)
+      @requested.concat(keys)
+      keys.each do |key|
+        @translations[key] = reply[key] if !reply[key].to_s.empty? && accepted?(key, reply[key])
+      end
     end
 
     def accepted?(key, value)
@@ -125,35 +134,44 @@ module Locallingo
     def chars(batch) = batch.sum { |key| @source[key].to_s.length }
 
     def translate_batch(payload)
-      return {} if payload.empty?
+      return if payload.empty?
 
-      request_batch(payload)
+      reply = request_batch(payload)
     rescue JSON::ParserError => e
       split_unparseable_batch(payload, e)
+    else
+      collect(payload.keys, reply)
     end
 
     def split_unparseable_batch(payload, error)
       if payload.size == 1
         log("  Unparseable reply for #{payload.keys.first}: #{error.message}", level: :error)
+        @requested.concat(payload.keys)
         @unparseable.concat(payload.keys)
-        return {}
+        clear_reasons(payload)
+        return
       end
 
       log("  Unparseable reply for #{payload.size} keys, splitting the batch: #{error.message}", level: :warn)
-      payload.each_slice((payload.size / 2.0).ceil).with_object({}) do |half, result|
-        result.merge!(translate_batch(half.to_h))
-      end
+      payload.each_slice((payload.size / 2.0).ceil) { |half| translate_batch(half.to_h) }
     end
+
+    # A new reply replaces the reason of the round before. Not earlier: a
+    # permanent error leaves the key failed for that reason.
+    def clear_reasons(payload) = payload.each_key { |key| @rejections.delete(key) }
 
     def request_batch(payload)
       retries = 0
       begin
         result = @provider.chat(model: @model, instructions: @instructions, payload:)
+        clear_reasons(payload)
         log("  Batch translated: #{result.keys.size}/#{payload.keys.size} keys")
         result
       rescue JSON::ParserError
         raise
       rescue StandardError => e
+        raise if @provider.permanent_error?(e)
+
         retries += 1
         if retries < MAX_RETRIES
           sleep_duration = BASE_SLEEP_DURATION * (2**retries)
@@ -162,6 +180,7 @@ module Locallingo
           retry
         end
         log("  Translation batch failed after #{MAX_RETRIES} retries: #{e.message}", level: :error)
+        payload.each_key { |key| @rejections[key] = { "error" => e.class.name } }
         {}
       end
     end
