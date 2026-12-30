@@ -83,6 +83,18 @@ RSpec.describe Locallingo::CLI do
       end
     end
 
+    it "names a failed hook and exits 1 instead of reporting success" do
+      with_app(config: { "target_locales" => %w[de], "after_translate" => ["exit 3"] }, locales:) do |root|
+        stub_llm_chat { |payload:, **| payload.transform_values { |v| "DE:#{v}" } }
+
+        out, _err, code = run_cli(root, %w[translate])
+
+        expect(out).to include("⚠️ Hook failed: exit 3")
+        expect(out).not_to include("✅")
+        expect(code).to eq(1)
+      end
+    end
+
     it "prints the glossary terms a failed key left out" do
       config = { "target_locales" => %w[de], "after_translate" => [],
                  "glossary" => { "goodbye" => { "targets" => { "de" => "Auf Wiedersehen" } } } }
@@ -402,6 +414,53 @@ RSpec.describe Locallingo::CLI do
 
         expect(err.scan("no access to the model").size).to eq(1)
         expect(code).to eq(1)
+      end
+    end
+
+    describe "--ai with keys it could not review" do
+      before do
+        require "ruby_llm"
+        stub_const("Locallingo::RequestRetry::BASE_SLEEP_DURATION", 0)
+        stub_llm_chat { |**| raise RubyLLM::OverloadedError, "overloaded" }
+      end
+
+      let(:notice) { "⚠️ The AI pass did not review 2 keys (RubyLLM::OverloadedError: 2)" }
+
+      it "says how many and why, never that nothing was found, and exits 0" do
+        with_app(locales:) do |root|
+          out, _err, code = run_cli(root, %w[quality --ai])
+
+          expect(out).to include(notice)
+          expect(out).not_to include("✅")
+          expect(code).to eq(0)
+        end
+      end
+
+      it "says it after the static findings too" do
+        with_app(locales: { "en" => { "ui" => { "a" => "Click here", "b" => "Bye" } } }) do |root|
+          out, = run_cli(root, %w[quality --ai])
+
+          expect(out).to include("Summary: 1 issues found", notice)
+        end
+      end
+
+      it "says it on stderr with --json, whose stdout stays the suggestions" do
+        with_app(locales:) do |root|
+          out, err, = run_cli(root, %w[quality --ai --json])
+
+          expect(JSON.parse(out)).to eq([])
+          expect(err).to include(notice)
+        end
+      end
+    end
+
+    it "prints an AI suggestion" do
+      stub_llm_chat { |**| { "greeting.hi" => { "suggestion" => "Welcome", "severity" => "High" } } }
+      with_app(locales:) do |root|
+        out, = run_cli(root, %w[quality --ai])
+
+        expect(out).to include("greeting.hi", "Suggestion: Welcome")
+        expect(out).not_to include("Issue:")
       end
     end
 

@@ -70,7 +70,7 @@ defaults:
     terminology: business     # "business" | "banking" | path/to/terms.yml
     british_spellings: false
 
-  context: "Cosmos, a business application"
+  context: "Acme, a business application"
   glossary:
     entity: "business/company account holder"   # a hint for the prompt
     "order line":                                # a hint plus an enforced term per locale
@@ -217,7 +217,20 @@ the AI pass, as `Translator.new` does:
 checker = Locallingo::QualityChecker.new(config:, context: RubyLLM.context { |c| c.anthropic_api_key = key })
 checker.check_texts(result.translations, locale: "de", use_ai: true)
 # => [{ key:, text:, locale:, category:, issue:, match:, severity:, source: :static | :ai }, …]
+checker.unreviewed # => {} or { "title" => { "error" => "RubyLLM::OverloadedError" } }
 ```
+
+`unreviewed` names what the last `check`, `check_key` or `check_texts` with
+`use_ai: true` could not review of the keys it sent, so a failed review is not
+mistaken for a clean one. `check` sends a sample of up to `quality.sample_size` keys
+unless `keys:` is given; keys outside the sample are not listed. The reasons:
+
+- a request that still failed after the retries: the error class
+- missing credentials: `Locallingo::MissingCredentialsError` (nothing is raised)
+- a reply, or an entry of one, that cannot be used: `JSON::ParserError`
+- a value that is not a String: `TypeError` (`nil` is left out)
+
+It belongs to the last call, so give each thread its own checker to read it.
 
 `Locallingo::Configuration.parse(yaml, root_path:, package:)` resolves the same
 config from YAML text (ERB included) instead of reading `.locallingo.yml`. A
@@ -258,7 +271,8 @@ result.failed       # => keys that failed after retries
   `insufficient_quota` (a spent OpenAI quota). `QualityChecker#check_texts`
   with `use_ai: true` raises the same errors.
 - Any other failed request is retried. When the retries are spent, the key is in
-  `failed` and `rejections[key]` is `{ "error" => "<error class>" }`. A reply that
+  `failed` and `rejections[key]` is `{ "error" => "<error class>" }`; a value that
+  is not text has `JSON::ParserError` there. A reply that
   is not valid JSON splits the batch instead; a single key whose reply still is
   not valid is in `failed` without a reason.
 - `translate.max_batch_chars` (or `max_batch_chars:`) limits the source

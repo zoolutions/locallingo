@@ -13,10 +13,11 @@ module Locallingo
       state_drift: "🧭"
     }.freeze
 
-    def initialize(config:, format: :text, io: $stdout, cli_name: "lingo")
+    def initialize(config:, format: :text, io: $stdout, cli_name: "lingo", err: $stderr)
       @config = config
       @format = format
       @io = io
+      @err = err
       @cli_name = cli_name
     end
 
@@ -49,18 +50,24 @@ module Locallingo
       exit_code(violations, strict:, strict_all:)
     end
 
-    def quality(suggestions, locale:)
-      return json(suggestions) if json?
+    # `unreviewed` is QualityChecker#unreviewed. In JSON the suggestions stay the
+    # whole of stdout, so what was not reviewed goes to stderr.
+    def quality(suggestions, locale:, unreviewed: {})
+      if json?
+        print_unreviewed(unreviewed, @err)
+        return json(suggestions)
+      end
 
       if suggestions.empty?
-        puts "\n✅ No quality issues found!"
-        return
+        puts(unreviewed.empty? ? "\n✅ No quality issues found!" : "\nNo quality issues found in what was checked.")
+        return print_unreviewed(unreviewed, @io)
       end
 
       puts "\n📝 Translation Quality Suggestions"
       puts "=" * 60
       print_quality_by_severity(suggestions)
       print_quality_summary(suggestions, locale)
+      print_unreviewed(unreviewed, @io)
     end
 
     # Exit code for a strict tier, per the configured strict_types.
@@ -79,6 +86,14 @@ module Locallingo
 
     def json(data)
       @io.puts(JSON.pretty_generate(data))
+    end
+
+    def print_unreviewed(unreviewed, io)
+      return if unreviewed.empty?
+
+      reasons = unreviewed.values.map { |reason| reason["error"] }.tally.map { |error, count| "#{error}: #{count}" }
+      io.puts("⚠️ The AI pass did not review #{unreviewed.size} #{unreviewed.size == 1 ? "key" : "keys"} " \
+              "(#{reasons.join(", ")})")
     end
 
     def print_locale_status(locale, info)
@@ -125,7 +140,8 @@ module Locallingo
     def print_quality_item(suggestion)
       puts "   #{suggestion[:key]}"
       puts "      Text: #{truncate(suggestion[:text].to_s, 60)}"
-      puts "      Issue: #{suggestion[:issue]}"
+      puts "      Issue: #{suggestion[:issue]}" if suggestion[:issue]
+      puts "      Suggestion: #{suggestion[:suggestion]}" if suggestion[:suggestion]
       puts "      Fix: Replace '#{suggestion[:fix][:from]}' → '#{suggestion[:fix][:to]}'" if suggestion[:fix]
       puts ""
     end

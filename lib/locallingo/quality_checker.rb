@@ -8,6 +8,7 @@ require_relative "providers/ruby_llm"
 require_relative "quality/static_rules"
 require_relative "quality/british_spellings"
 require_relative "quality/terminology"
+require_relative "quality/ai_review"
 
 module Locallingo
   # Checks translation quality and suggests improvements.
@@ -24,7 +25,12 @@ module Locallingo
   class QualityChecker
     LONG_TEXT_THRESHOLD = 200
 
-    attr_reader :config, :verbose, :logger
+    # What the last #check, #check_key or #check_texts with `use_ai: true` could
+    # not review: `{ key => { "error" => "<error class>" } }`, in the shape of
+    # Translator's `rejections`. Empty after a complete review and after a run
+    # without the AI pass. Calls that share a checker across threads share this
+    # too (the last one to finish wins): give each its own checker to read it.
+    attr_reader :config, :verbose, :logger, :unreviewed
 
     # +context+ is an optional RubyLLM::Context the AI pass runs on (e.g. a
     # per-call key), as for Translator.
@@ -33,13 +39,16 @@ module Locallingo
       @verbose = verbose
       @logger = logger
       @provider = Providers::RubyLLM.new(provider: @config.provider, context:)
+      @unreviewed = {}.freeze
       @terminology = Quality::Terminology.new(@config.terminology_setting, base_path: @config.base_path)
     end
 
     # Check the translations for a locale: all of them, those under +prefix+
     # (e.g. "yoga."), or exactly the named +keys+. The AI pass reviews a sample
-    # of up to `quality.sample_size` keys, or every named key.
+    # of up to `quality.sample_size` keys, or every named key; #unreviewed names
+    # those of them it could not review.
     def check(locale: nil, use_ai: false, prefix: nil, keys: nil)
+      @unreviewed = {}.freeze
       locale ||= config.source_locale
       translations = scoped_translations(locale, prefix:, keys:)
       return check_texts(translations, locale:, use_ai:) if keys || !use_ai
@@ -49,6 +58,7 @@ module Locallingo
 
     # Check a single key.
     def check_key(key, locale, use_ai: false)
+      @unreviewed = {}.freeze
       text = load_locale_translations(locale)[key]
       return [{ key:, error: "Key not found" }] unless text
 
@@ -58,54 +68,57 @@ module Locallingo
     # Check a `{ key => text }` hash without reading any file: the static
     # checks on every pair, then, with +use_ai+, the AI pass over every given
     # key (unsampled). Returns the suggestion hashes `check` returns. The AI
-    # pass raises a permanent provider error (see #suggest_improvements).
+    # pass raises a permanent provider error (see #suggest_improvements). A
+    # value that is neither nil nor a String is not checked, which is a warning;
+    # with +use_ai+ it is in #unreviewed too.
     def check_texts(texts, locale:, use_ai: false)
-      texts = stringify_keys(texts).select { |_key, text| text.is_a?(String) }
-      suggestions = texts.flat_map { |key, text| check_text(key, text, locale) }
-      suggestions.concat(suggest_improvements(texts, locale)) if use_ai && texts.any?
+      @unreviewed = {}.freeze
+      texts = stringify_keys(texts).compact
+      strings = texts.select { |_key, text| text.is_a?(String) }
+      suggestions = strings.flat_map { |key, text| check_text(key, text, locale) }
+      return suggestions.concat(suggest_improvements(texts, locale)) if use_ai
+
+      (texts.keys - strings.keys).each { |key| warn "⚠️  Not checked: #{key} is not a String" }
+      @unreviewed = {}.freeze # again: a call on another thread may have finished meanwhile
       suggestions
     end
 
     # Auto-fix the fixable suggestions in the locale files. Returns
-    # { fixed: <file count>, skipped: <non-fixable count> }.
+    # { fixed: <file count>, skipped: <suggestions not fixed> }: the non-fixable
+    # ones, and those whose text is not in a file as it reads (e.g. folded over
+    # two lines), which are named in a warning.
     def fix!(locale: nil, dry_run: false)
       locale ||= config.source_locale
       suggestions = check(locale:)
       fixable = suggestions.select { |s| s[:fix] }
       return { fixed: 0, skipped: suggestions.size - fixable.size } if fixable.empty?
 
-      changed = apply_fixes(locale, fixable)
+      changed, unapplied = apply_fixes(locale, fixable)
+      warn_unapplied(unapplied)
 
       changed.each { |file, content| File.write(file, content) } unless dry_run
       changed.each_key { |file| log("#{dry_run ? "Would fix" : "Fixed"}: #{file}") }
 
-      { fixed: changed.size, skipped: suggestions.size - fixable.size }
+      { fixed: changed.size, skipped: suggestions.size - fixable.size + unapplied.size }
     end
 
     # AI suggestions for a batch of key=>text pairs. Raises a permanent provider
-    # error (spent quota, refused key); any other error is a warning and `[]`.
+    # error (spent quota, refused key). Any other error is retried; what still
+    # could not be reviewed is a warning and in #unreviewed.
     def suggest_improvements(keys_with_text, locale)
-      unless @provider.credentials?
-        warn "⚠️  No LLM credentials — skipping AI suggestions"
-        return []
+      @unreviewed = {}.freeze
+      texts = stringify_keys(keys_with_text)
+      return [] if texts.empty?
+      return skip_without_credentials(texts) unless @provider.credentials?
+
+      review = Quality::AiReview.new(provider: @provider, model: config.quality_model,
+                                     instructions: quality_prompt(locale), locale:, log: method(:log))
+      begin
+        review.call(texts)
+      ensure
+        @unreviewed = review.unreviewed.freeze
       end
-
-      result = @provider.chat(
-        model: config.quality_model,
-        instructions: quality_prompt(locale),
-        payload: keys_with_text
-      )
-
-      result.map do |key, suggestion|
-        symbolized = suggestion.transform_keys(&:to_sym)
-        symbolized[:severity] = symbolized[:severity]&.to_sym || :info
-        { key:, text: keys_with_text[key], locale:, source: :ai, **symbolized }
-      end
-    rescue StandardError => e
-      raise if @provider.permanent_error?(e)
-
-      warn "⚠️  AI suggestion failed: #{e.message}"
-      []
+      review.findings
     end
 
     private
@@ -165,22 +178,38 @@ module Locallingo
       suggest_improvements(sample, locale)
     end
 
+    def skip_without_credentials(texts)
+      warn "⚠️  No LLM credentials — skipping AI suggestions"
+      @unreviewed = texts.transform_values { { "error" => MissingCredentialsError.name } }.freeze
+      []
+    end
+
+    # The changed files' content, and the suggestions whose text is in no file.
+    # All fixes of one text are applied together: the first would otherwise
+    # change the text the next one looks for. Longest text first, because a
+    # short one can be part of it.
     def apply_fixes(locale, fixable)
       changed = {}
-      Dir.glob(File.join(config.locales_dir, "**", "*.#{locale}.yml")).each do |file|
+      unapplied = fixable.group_by { |suggestion| suggestion[:text] }.sort_by { |text, _| -text.length }.to_h
+      fixes = unapplied.transform_values { |all| all.map { |suggestion| suggestion[:fix] } }
+
+      locale_files(locale).each do |file|
         original = File.read(file)
-        content = original.dup
+        content = fixes.reduce(original) do |current, (text, text_fixes)|
+          next current unless current.include?(text)
 
-        fixable.each do |suggestion|
-          next unless content.include?(suggestion[:text])
-
-          fixed_text = apply_case_preserving_fix(suggestion[:text], suggestion[:fix])
-          content = content.gsub(suggestion[:text], fixed_text)
+          unapplied.delete(text)
+          current.gsub(text) { text_fixes.reduce(text) { |fixed, fix| apply_case_preserving_fix(fixed, fix) } }
         end
-
         changed[file] = content if content != original
       end
-      changed
+      [changed, unapplied.values.flatten]
+    end
+
+    def warn_unapplied(suggestions)
+      suggestions.each do |suggestion|
+        warn "⚠️  Not fixed: #{suggestion[:key]} (#{suggestion[:issue]}): its text is not on one line in its file"
+      end
     end
 
     def apply_case_preserving_fix(text, fix)
@@ -222,33 +251,33 @@ module Locallingo
       guide.empty? ? "" : "\n#{guide}\n"
     end
 
+    def locale_files(locale)
+      Dir.glob(["**/*.#{locale}.yml", "#{locale}.yml"].map { |name| File.join(config.locales_dir, name) }).uniq
+    end
+
     def load_locale_translations(locale)
       translations = {}
-      patterns = [
-        File.join(config.locales_dir, "**", "*.#{locale}.yml"),
-        File.join(config.locales_dir, "#{locale}.yml")
-      ]
+      locale_files(locale).each do |file|
+        content = YAML.load_file(file)
+        next unless content.is_a?(Hash) && content[locale]
 
-      patterns.each do |pattern|
-        Dir.glob(pattern).each do |file|
-          content = YAML.load_file(file)
-          next unless content.is_a?(Hash) && content[locale]
-
-          KeyFlattener.flatten(content[locale]).each do |key, value|
-            translations[key] = value if value.is_a?(String)
-          end
+        KeyFlattener.flatten(content[locale]).each do |key, value|
+          translations[key] = value if value.is_a?(String)
         end
       end
+      return translations if translations.any? || configured?(locale)
 
-      translations
+      raise Error, "No translations found for #{locale}, which is not a configured locale either"
     end
+
+    def configured?(locale) = config.target?(locale) || locale.to_s == config.source_locale.to_s
 
     def truncate(text, length)
       text.length > length ? "#{text[0, length]}..." : text
     end
 
-    def log(message)
-      logger&.info(message)
+    def log(message, level: :info)
+      logger&.public_send(level, message)
       warn(message) if verbose
     end
   end

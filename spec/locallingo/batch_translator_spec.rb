@@ -209,6 +209,32 @@ RSpec.describe Locallingo::BatchTranslator do
     end
   end
 
+  it "never takes a value that is not text, or a blank one, as the translation" do
+    provider = build_provider(calls) { |_| { "a" => { "text" => "x" }, "b" => 5, "c" => " ", "d" => "DE" } }
+
+    translated, failed, rejections = build_translator(provider, accept: ->(*) { true })
+                                     .call(source.slice(*%w[a b c d]), %w[a b c d], instructions: "x")
+
+    expect(translated).to eq("d" => "DE")
+    expect(failed).to eq(%w[a b c])
+    expect(rejections).to eq("a" => { "error" => "JSON::ParserError" }, "b" => { "error" => "JSON::ParserError" })
+  end
+
+  it "keeps a blank source as its own translation, without a request" do
+    provider = build_provider(calls) { |payload| payload }
+    blank = { "a" => " ", "b" => "" }
+
+    expect(build_translator(provider).call(blank, %w[a b], instructions: "x")).to eq([blank, [], {}])
+    expect(calls).to be_empty
+  end
+
+  it "reports a key the source does not have as failed" do
+    provider = build_provider(calls) { |_payload| {} }
+
+    expect(build_translator(provider).call({ "a" => "" }, %w[a gone], instructions: "x"))
+      .to eq([{ "a" => "" }, ["gone"], {}])
+  end
+
   it "re-batches keys the model omitted" do
     provider = build_provider(calls) do |payload|
       calls.size == 1 ? { "a" => "DE:A" } : payload.transform_values { |v| "DE:#{v}" }

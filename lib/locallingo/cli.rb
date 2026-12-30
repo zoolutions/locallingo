@@ -183,8 +183,8 @@ module Locallingo
         end
         raise
       end
-      finish_translate(mgr, config, options)
-      report_translated(failed, mgr.rejections, dry_run: options[:dry_run])
+      failed_hooks = finish_translate(mgr, config, options)
+      report_translated(failed, mgr.rejections, failed_hooks, dry_run: options[:dry_run])
     end
 
     # A permanent provider error is the user's to fix (key, quota, access), not
@@ -197,22 +197,27 @@ module Locallingo
       raise Error, "Provider error (#{e.class}): #{e.message}"
     end
 
+    # Returns the hooks that failed, each named on stdout.
     def finish_translate(mgr, config, options)
+      failed_hooks = []
       unless options[:dry_run]
         puts "📝 Running post-translate hooks..."
-        mgr.run_after_translate_hooks
+        failed_hooks = mgr.run_after_translate_hooks
+        failed_hooks.each { |command| puts "⚠️ Hook failed: #{command}" }
       end
       report_state_changes(mgr.state_changes, dry_run: options[:dry_run],
                                               hint: config.validator_enabled?(:manual_edits))
+      failed_hooks
     end
 
     # Hooks have already run for the keys that were written; a failed key still
     # fails the run (outside --dry-run) so CI does not ship missing translations.
-    def report_translated(failed, rejections, dry_run:)
-      count = report_failed(failed, rejections, "finished")
-      puts "✅ Translation complete!" if count.zero?
+    # So does a failed hook.
+    def report_translated(failed, rejections, failed_hooks, dry_run:)
+      complete = report_failed(failed, rejections, "finished").zero? && failed_hooks.empty?
+      puts "✅ Translation complete!" if complete
       puts "(dry run - no changes made)" if dry_run
-      exit 1 if count.positive? && !dry_run
+      exit 1 unless complete || dry_run
     end
 
     # Lists the failed keys, if any, and returns how many there were.
@@ -268,12 +273,13 @@ module Locallingo
       locale = options[:locale] || config.source_locale
       raise Error, "--key and --prefix cannot be combined" if options[:keys] && options[:prefix]
 
+      checker = quality_checker(config, options)
       suggestions = raising_provider_errors do
-        quality_checker(config, options).check(
+        checker.check(
           locale:, use_ai: options[:use_ai], prefix: options[:prefix], keys: options[:keys]
         )
       end
-      reporter.quality(suggestions, locale:)
+      reporter.quality(suggestions, locale:, unreviewed: checker.unreviewed)
     end
 
     def cmd_fix_quality(config, options)
@@ -281,7 +287,7 @@ module Locallingo
       puts(options[:dry_run] ? "🔍 Checking fixes for #{locale}..." : "🔧 Fixing quality issues for #{locale}...")
       result = quality_checker(config, options).fix!(locale:, dry_run: options[:dry_run])
       puts "\nFixed: #{result[:fixed]} files"
-      puts "Skipped: #{result[:skipped]} non-fixable suggestions"
+      puts "Skipped: #{result[:skipped]} suggestions not auto-fixed"
       puts "(dry run - no changes made)" if options[:dry_run]
     end
 

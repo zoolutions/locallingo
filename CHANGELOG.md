@@ -6,6 +6,40 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `QualityChecker#unreviewed`: what the last `check`, `check_key` or `check_texts`
+  with `use_ai: true` could not review, as `{ key => { "error" => "<error class>" } }`.
+  `lingo quality --ai` prints how many keys that is and why (on stderr with
+  `--json`); its exit code is unchanged. (#56)
+- `lingo quality` prints an AI finding's suggested text. (#56)
+
+### Fixed
+- A failed AI review no longer reads as "no findings". A transient error is
+  retried as in `Translator#translate`; an unparseable reply splits the texts; a
+  malformed entry costs only its own key. (#56)
+- An AI finding takes only the fields asked for from the reply (`issue`,
+  `suggestion`, `severity`), and an unknown severity is `:info`: the CLI counted such a finding
+  without printing it. A broken `glossary` raises instead of reading as a failed
+  review. (#56)
+- A truncated or invalid model reply is an error. An object nested in it, or an
+  empty `{}`, was taken for the whole reply. Several objects in one reply are
+  merged (only the first was read), unless they disagree on a key. (#56)
+- A blank source text is written as it is, never sent: it could fail `lingo translate`
+  on every run. (#56)
+- A reply value that is not text (an object, a number) or is blank is no longer
+  accepted as a translation: the key is requested again, then in `failed`. (#56)
+- `lingo translate` names an `after_translate` hook that failed and exits 1; it
+  printed "Translation complete!". `Manager#run_after_translate_hooks` returns the
+  failed commands. (#56)
+- `translate --force-key` raises on a key the source locale does not have, and
+  `translate` on an exceptions file it cannot read (it translated the keys the file
+  excludes). (#56)
+- `quality` and `fix-quality` (`QualityChecker#check`, `#check_key`, `#fix!`) raise
+  on a locale that is neither configured nor has translations. `check_texts` warns
+  about a value that is not a String. (#56)
+- `fix-quality` applies every fix of one text, also fixes `<locale>.yml`, and names
+  and counts as skipped a suggestion it could not apply. (#56)
+
 ## [0.9.0] - 2026-12-30
 
 ### Added

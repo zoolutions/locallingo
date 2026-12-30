@@ -314,6 +314,45 @@ RSpec.describe Locallingo::Manager do
         expect(Dir).not_to have_received(:chdir)
       end
     end
+
+    it "returns the hooks that failed or could not start, and runs the ones after them" do
+      hooks = ["exit 3", "no-such-command-here", "touch ran"]
+      with_app(config: { "after_translate" => hooks }, locales: { "en" => {} }) do |root|
+        expect(described_class.new(config: config_for(root)).run_after_translate_hooks).to eq(hooks.first(2))
+        expect(File).to exist(File.join(root, "ran"))
+      end
+    end
+  end
+
+  describe "#translate! input it cannot use" do
+    let(:locales) { { "en" => { "g" => { "a" => "Hi", "b" => "Bye" } } } }
+
+    it "raises on a force key the source locale does not have, before any request" do
+      stub_llm_chat { |**| raise "no request expected" }
+      with_app(locales:) do |root|
+        expect { described_class.new(config: config_for(root)).translate!(force_keys: %w[g.a g.typo]) }
+          .to raise_error(Locallingo::Error, /not found in en: g\.typo/)
+      end
+    end
+
+    it "raises on an exceptions file it cannot read, instead of translating the keys it excludes" do
+      stub_llm_chat { |**| raise "no request expected" }
+      with_app(locales:) do |root|
+        dir = File.join(root, ".i18n-state", "exceptions")
+        FileUtils.mkdir_p(dir)
+        File.write(File.join(dir, "de.yml"), "de: [")
+
+        expect { described_class.new(config: config_for(root)).translate! }
+          .to raise_error(Locallingo::Error, /exceptions file .*de\.yml/)
+
+        FileUtils.rm_r(dir)
+        File.write(dir, "") # a path that cannot be looked into is not a missing file
+        expect { described_class.new(config: config_for(root)).translate! }.to raise_error(Locallingo::Error, /de\.yml/)
+
+        stub_llm_chat { |payload:, **| payload } # force does not use the file
+        expect(described_class.new(config: config_for(root)).translate!(force: true)).to eq("de" => [])
+      end
+    end
   end
 
   describe "#source_hash" do
