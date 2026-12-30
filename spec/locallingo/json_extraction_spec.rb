@@ -37,6 +37,11 @@ RSpec.describe Locallingo::JsonExtraction do
       expect([bare, fenced].map { |text| described_class.extract_object(text) }).to all(eq("a" => "1", "b" => "2"))
     end
 
+    it "raises when two objects give one key different values" do
+      echoed = 'Here: {"a": "Hallo"}. The original was {"a": "Hello"}'
+      expect { described_class.extract_object(echoed) }.to raise_error(JSON::ParserError)
+    end
+
     it "passes over an empty object and a lone brace before the real one" do
       expect(described_class.extract_object('Keep {} and { as is: {"a": "1"}')).to eq("a" => "1")
       expect(described_class.extract_object("Nothing to improve: {}")).to eq({})

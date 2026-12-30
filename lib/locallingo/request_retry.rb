@@ -25,7 +25,7 @@ module Locallingo
         raise if provider.permanent_error?(e)
 
         attempts += 1
-        raise if attempts >= MAX_RETRIES
+        raise if attempts >= self.class::MAX_RETRIES
 
         delay = self.class::BASE_SLEEP_DURATION * (2**attempts)
         log("  Request failed (attempt #{attempts}), retrying in #{delay}s: #{e.message}", level: :warn)

@@ -9,7 +9,7 @@ module Locallingo
     # reviewed). Selected by `quality.terminology`: a built-in name ("business",
     # "banking", "none") or a path to a custom YAML file.
     class Terminology
-      # Generic business terminology (the cosmos-2 default).
+      # Generic business terminology.
       BUSINESS = {
         "wire transfer" => "Consider 'bank transfer' for broader understanding",
         "checking account" => "Use 'current account' for non-US markets",
@@ -27,7 +27,7 @@ module Locallingo
         "kyb" => nil
       }.freeze
 
-      # Banking terminology (the zazu/app default) — a superset of BUSINESS with
+      # Banking terminology — a superset of BUSINESS with
       # extra always-acceptable regulatory terms.
       BANKING = BUSINESS.merge(
         "know your customer" => nil,

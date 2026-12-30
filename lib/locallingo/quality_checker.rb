@@ -69,13 +69,14 @@ module Locallingo
     # checks on every pair, then, with +use_ai+, the AI pass over every given
     # key (unsampled). Returns the suggestion hashes `check` returns. The AI
     # pass raises a permanent provider error (see #suggest_improvements). A
-    # value that is neither nil nor a String is not checked: with +use_ai+ it is
-    # in #unreviewed.
+    # value that is neither nil nor a String is not checked, which is a warning;
+    # with +use_ai+ it is in #unreviewed too.
     def check_texts(texts, locale:, use_ai: false)
       @unreviewed = {}.freeze
       texts = stringify_keys(texts).compact
       strings = texts.select { |_key, text| text.is_a?(String) }
       suggestions = strings.flat_map { |key, text| check_text(key, text, locale) }
+      (texts.keys - strings.keys).each { |key| warn "⚠️  Not checked: #{key} is not a String" }
       suggestions.concat(suggest_improvements(texts, locale)) if use_ai
       suggestions
     end

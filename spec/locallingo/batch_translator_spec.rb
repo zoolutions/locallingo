@@ -222,8 +222,10 @@ RSpec.describe Locallingo::BatchTranslator do
 
   it "keeps a blank value whose source is blank too" do
     provider = build_provider(calls) { |payload| payload }
+    blank = { "a" => " ", "b" => "" }
 
-    expect(build_translator(provider).call({ "a" => " " }, ["a"], instructions: "x")).to eq([{ "a" => " " }, [], {}])
+    expect(build_translator(provider).call(blank, %w[a b], instructions: "x")).to eq([blank, [], {}])
+    expect(calls.size).to eq(1)
   end
 
   it "re-batches keys the model omitted" do

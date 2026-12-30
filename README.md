@@ -70,7 +70,7 @@ defaults:
     terminology: business     # "business" | "banking" | path/to/terms.yml
     british_spellings: false
 
-  context: "Cosmos, a business application"
+  context: "Acme, a business application"
   glossary:
     entity: "business/company account holder"   # a hint for the prompt
     "order line":                                # a hint plus an enforced term per locale

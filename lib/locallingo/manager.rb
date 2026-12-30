@@ -336,7 +336,7 @@ module Locallingo
 
       target = load_locale_translations(locale)
       changes = @reconciler.call(source:, target:, state: locale_state)
-      keys = determine_keys_to_translate(source, target, changes.state, force:, exceptions: load_exceptions(locale))
+      keys = determine_keys_to_translate(source, target, changes.state, locale:, force:)
       Plan.new(locale:, state: changes.state, changes:, keys:)
     end
 
@@ -378,11 +378,11 @@ module Locallingo
 
     def translation_prompt(locale) = Prompt.translation(config:, from: config.source_locale, to: locale)
 
-    def determine_keys_to_translate(source, target, locale_state, force:, exceptions:)
+    def determine_keys_to_translate(source, target, locale_state, locale:, force:)
       manual_keys = locale_state.select { |_key, entry| @drift.manual?(entry) }.keys.to_set
       return source.keys - manual_keys.to_a if force
 
-      excluded = exceptions.keys.to_set | manual_keys
+      excluded = load_exceptions(locale).keys.to_set | manual_keys
       missing = source.keys - target.keys - excluded.to_a
       outdated = outdated_validator.outdated_keys(source, locale_state) - excluded.to_a
       (missing + outdated).uniq

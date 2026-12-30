@@ -120,7 +120,7 @@ module Locallingo
         return false
       end
 
-      !value.strip.empty? || (!value.empty? && @source[key].to_s.strip.empty?)
+      !value.strip.empty? || @source[key].to_s.strip.empty?
     end
 
     def accepted?(key, value)

@@ -418,6 +418,13 @@ RSpec.describe Locallingo::QualityChecker do
       end
     end
 
+    it "warns about a value that is not a String without the AI pass too" do
+      with_checker do |checker|
+        expect { checker.check_texts({ "a" => 5 }, locale: "en") }.to output(/Not checked: a is not a String/).to_stderr
+        expect(checker.unreviewed).to eq({})
+      end
+    end
+
     it "names every key of a reply cut off after its first entry" do
       cut = '{"a": {"issue": "x", "suggestion": "y", "severity": "info"}, "b": {"issue": "tr'
       context = RubyLLM.context { |c| c.openai_api_key = "key" }

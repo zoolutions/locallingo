@@ -22,7 +22,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   without printing it. A broken `glossary` raises instead of reading as a failed
   review. (#56)
 - A truncated or invalid model reply is an error. An object nested in it, or an
-  empty `{}`, was taken for the whole reply. (#56)
+  empty `{}`, was taken for the whole reply. Several objects in one reply are
+  merged (only the first was read), unless they disagree on a key. (#56)
+- An empty source text no longer fails `lingo translate` on every run. (#56)
 - A reply value that is not text (an object, a number) or is blank is no longer
   accepted as a translation: the key is requested again, then in `failed`. (#56)
 - `lingo translate` names an `after_translate` hook that failed and exits 1; it
@@ -31,8 +33,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `translate --force-key` raises on a key the source locale does not have, and
   `translate` on an exceptions file it cannot read (it translated the keys the file
   excludes). (#56)
-- `quality` and `fix-quality` raise on a locale that is neither configured nor has
-  translations. (#56)
+- `quality` and `fix-quality` (`QualityChecker#check`, `#check_key`, `#fix!`) raise
+  on a locale that is neither configured nor has translations. `check_texts` warns
+  about a value that is not a String. (#56)
 - `fix-quality` applies every fix of one text, also fixes `<locale>.yml`, and names
   and counts as skipped a suggestion it could not apply. (#56)
 

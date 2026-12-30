@@ -344,6 +344,9 @@ RSpec.describe Locallingo::Manager do
 
         expect { described_class.new(config: config_for(root)).translate! }
           .to raise_error(Locallingo::Error, /exceptions file .*de\.yml/)
+
+        stub_llm_chat { |payload:, **| payload } # force does not use the file
+        expect(described_class.new(config: config_for(root)).translate!(force: true)).to eq("de" => [])
       end
     end
   end

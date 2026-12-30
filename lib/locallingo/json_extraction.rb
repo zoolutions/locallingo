@@ -15,7 +15,8 @@ module Locallingo
   # about preserving `%{placeholder}`s the model may echo — extends the captured
   # span past the real object and JSON.parse raises. So we try, in order: the
   # whole string, a fenced block, then a brace-balanced scan that respects
-  # string literals and escapes, and merges the objects it finds.
+  # string literals and escapes, and merges the objects it finds. Objects that
+  # give one key different values are an error.
   #
   # An object that is cut off or invalid is never searched for a smaller one
   # inside it: that would pass a fragment of a truncated reply off as all of it.
@@ -78,6 +79,9 @@ module Locallingo
         candidate = balanced_object(text, offset)
         parsed = try_parse(candidate)
         return nil if parsed.nil? && text.match?(/\G\{\s*"/, offset)
+
+        # Two answers for one key (e.g. the input echoed): neither can be trusted.
+        return nil if parsed && found&.any? { |key, value| parsed.key?(key) && parsed[key] != value }
 
         found = (found || {}).merge(parsed) if parsed
         offset = text.index("{", offset + (candidate ? candidate.length : 1))

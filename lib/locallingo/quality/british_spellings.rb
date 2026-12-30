@@ -3,7 +3,7 @@
 module Locallingo
   module Quality
     # American -> British spelling drift, applied to the source locale only.
-    # Opt-in via `quality.british_spellings: true`. Ported from zazu/app.
+    # Opt-in via `quality.british_spellings: true`..
     module BritishSpellings
       SPELLINGS = {
         "organization" => "organisation",
