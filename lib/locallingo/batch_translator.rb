@@ -7,7 +7,7 @@ module Locallingo
   #
   # - Transport/API errors retry the same payload with backoff. A permanent one
   #   (the provider's `permanent_error?`) is raised on the first request;
-  #   `translations` then holds what was translated before it.
+  #   `translations`, `failed` and `rejections` then hold what came before it.
   # - A reply that cannot be parsed is never resent as-is: one bad value (e.g.
   #   an unescaped quote) would fail it again. The batch is halved instead,
   #   down to single keys, so a bad value costs only its own key.
@@ -20,8 +20,9 @@ module Locallingo
     MAX_MISSING_RETRIES = 2
     BASE_SLEEP_DURATION = 1.0
 
-    # The translations accepted so far by the last #call.
-    attr_reader :translations
+    # The translations accepted so far by the last #call, and the reasons of
+    # the keys it could not translate (see #call).
+    attr_reader :translations, :rejections
 
     # `log` is called as `log.call(message, level: :info)`.
     #
@@ -39,8 +40,11 @@ module Locallingo
       @pause = pause
       @log = log
       @accept = accept
-      @translations = {}
+      reset
     end
+
+    # The keys the last #call has requested so far without a translation.
+    def failed = @requested.uniq - @translations.keys
 
     # Translates `keys` (looked up in `source`) and returns
     # `[translations, failed_keys, rejections]`; `rejections` maps each failed
@@ -49,16 +53,21 @@ module Locallingo
     def call(source, keys, instructions:)
       @source = source
       @instructions = instructions
-      @unparseable = []
-      @rejections = {}
-      @translations = {}
+      reset
 
-      failed = retry_missing(translate_keys(keys)) + @unparseable
-      report_failed(failed)
+      retry_missing(translate_keys(keys))
+      report_failed
       [@translations, failed, @rejections]
     end
 
     private
+
+    def reset
+      @requested = []
+      @unparseable = []
+      @rejections = {}
+      @translations = {}
+    end
 
     def retry_missing(missing)
       missing -= @unparseable
@@ -69,10 +78,9 @@ module Locallingo
         sleep(BASE_SLEEP_DURATION * (2**round))
         missing = translate_keys(missing) - @unparseable
       end
-      missing
     end
 
-    def report_failed(failed)
+    def report_failed
       return if failed.empty?
 
       log("  WARNING: #{failed.size} keys failed after all retries:", level: :warn)
@@ -92,6 +100,7 @@ module Locallingo
 
     # Per reply, so what one request translated outlives an error in the next.
     def collect(keys, reply)
+      @requested.concat(keys)
       keys.each do |key|
         @translations[key] = reply[key] if !reply[key].to_s.empty? && accepted?(key, reply[key])
       end
@@ -132,12 +141,13 @@ module Locallingo
     rescue JSON::ParserError => e
       split_unparseable_batch(payload, e)
     else
-      collect(payload.keys, reply) if reply
+      collect(payload.keys, reply)
     end
 
     def split_unparseable_batch(payload, error)
       if payload.size == 1
         log("  Unparseable reply for #{payload.keys.first}: #{error.message}", level: :error)
+        @requested.concat(payload.keys)
         @unparseable.concat(payload.keys)
         return
       end
@@ -166,7 +176,7 @@ module Locallingo
         end
         log("  Translation batch failed after #{MAX_RETRIES} retries: #{e.message}", level: :error)
         payload.each_key { |key| @rejections[key] = { "error" => e.class.name } }
-        nil
+        {}
       end
     end
 

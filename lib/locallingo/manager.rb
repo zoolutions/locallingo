@@ -53,7 +53,7 @@ module Locallingo
     # `{ "error" => class }` when the key's request failed. `state_changes`
     # holds what the last #translate! or #sync_state! pruned and recorded:
     # `{ locale => StateReconciler::Result }`. `failed` holds what the last
-    # #translate! returned or, when it raised, had for the finished locales.
+    # #translate! returned or, when it raised, the keys that had failed by then.
     attr_reader :config, :dry_run, :verbose, :logger, :cli_name, :rejections, :state_changes, :failed
 
     def initialize(config: nil, root_path: nil, package: nil,
@@ -152,7 +152,7 @@ module Locallingo
       end
       @provider.ensure_credentials! if plans.any? { |plan| plan.keys.any? }
 
-      plans.each { |plan| @failed[plan.locale] = translate_locale(source, plan) }
+      plans.each { |plan| translate_locale(source, plan) }
       @failed
     end
 
@@ -339,7 +339,11 @@ module Locallingo
       translate_keys(source, plan, translator)
     ensure
       # Also when an error or an interrupt stops the run: these are paid for.
-      write_locale(source, plan, translator.translations) if translator
+      if translator
+        @failed[plan.locale] = translator.failed
+        @rejections[plan.locale] = translator.rejections
+        write_locale(source, plan, translator.translations)
+      end
     end
 
     def write_locale(source, plan, successful)
@@ -356,19 +360,13 @@ module Locallingo
       save_state(plan.locale, plan.state)
     end
 
-    # Returns the keys that failed; the translator holds the translations.
+    # The translator holds the translations and the keys that failed.
     def translate_keys(source, plan, translator)
-      @rejections[plan.locale] = {}
-      if plan.keys.empty?
-        log("  No keys to translate for #{plan.locale}")
-        return []
-      end
+      return log("  No keys to translate for #{plan.locale}") if plan.keys.empty?
 
       log("  Translating #{plan.keys.size} keys...")
-      translated, failed, @rejections[plan.locale] =
-        translator.call(source, plan.keys, instructions: translation_prompt(plan.locale))
+      translated, failed = translator.call(source, plan.keys, instructions: translation_prompt(plan.locale))
       log("  Completed #{plan.locale}: #{translated.size} translated, #{failed.size} failed")
-      failed
     end
 
     def translation_prompt(locale) = Prompt.translation(config:, from: config.source_locale, to: locale)

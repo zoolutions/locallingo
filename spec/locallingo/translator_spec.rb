@@ -324,7 +324,8 @@ RSpec.describe Locallingo::Translator do
 
       result = build.translate({ "title" => "Hello" }, from: "en", to: "de")
 
-      expect(calls.size).to eq(9)
+      rounds = 1 + Locallingo::BatchTranslator::MAX_MISSING_RETRIES
+      expect(calls.size).to eq(Locallingo::BatchTranslator::MAX_RETRIES * rounds)
       expect(result.failed).to eq(["title"])
       expect(result.rejections).to eq("title" => { "error" => "RubyLLM::ServerError" })
     end

@@ -99,8 +99,10 @@ class Views::Docs::Pages::Cli < DocsUI::Page
         A provider error that no retry can fix (a spent quota or balance, a
         refused key, no access to the model) stops `translate` on the first
         request that meets it: the batches translated before it are written, the
-        hooks run, the error is printed once and the exit code is `1`, also under
-        `--dry-run`. `quality --ai` prints it and returns `1` too.
+        hooks run, the keys that had failed are listed, the error is printed once
+        and the exit code is `1`. Under `--dry-run` nothing is written and no hooks
+        run, but the exit code is still `1`. `quality --ai` prints the error and
+        returns `1` too.
 
         Appending `|| true` restores the old always-`0` behaviour, but it also
         hides every other failure, such as missing credentials or a broken

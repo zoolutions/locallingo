@@ -257,8 +257,10 @@ result.failed       # => keys that failed after retries
   `ConfigurationError`, and a `RateLimitError` whose code is
   `insufficient_quota` (a spent OpenAI quota). `QualityChecker#check_texts`
   with `use_ai: true` raises the same errors.
-- Any other error is retried. When the retries are spent, the key is in
-  `failed` and `rejections[key]` is `{ "error" => "<error class>" }`.
+- Any other failed request is retried. When the retries are spent, the key is in
+  `failed` and `rejections[key]` is `{ "error" => "<error class>" }`. A reply that
+  is not valid JSON splits the batch instead; a single key whose reply still is
+  not valid is in `failed` without a reason.
 - `translate.max_batch_chars` (or `max_batch_chars:`) limits the source
   characters per batch (a single longer value is sent alone, not split); `translate.pause` (or `pause:`) is the sleep after each
   batch. Retries of failed or omitted keys keep their own backoff.

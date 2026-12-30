@@ -138,6 +138,25 @@ RSpec.describe Locallingo::CLI do
       end
     end
 
+    it "lists the keys that failed in the locale a permanent error stopped, with their reason" do
+      require "ruby_llm"
+      locales["de"]["greeting"].clear
+      config = { "target_locales" => %w[de], "after_translate" => [], "translate" => { "batch_size" => 1 },
+                 "glossary" => { "hello" => { "targets" => { "de" => "Hallo" } } } }
+      with_app(config:, locales:) do |root|
+        stub_llm_chat do |payload:, **|
+          raise RubyLLM::PaymentRequiredError, "credit balance is too low" if payload.key?("greeting.bye")
+
+          payload.transform_values { "Servus" }
+        end
+
+        out, _err, code = run_cli(root, %w[translate])
+
+        expect(out).to include("⚠️ Translation stopped: 1 key failed", "  - de: greeting.hi (glossary: hello)")
+        expect(code).to eq(1)
+      end
+    end
+
     it "exits 1 on a permanent error under --dry-run, running no hooks and writing nothing" do
       require "ruby_llm"
       with_app(config: { "target_locales" => %w[de], "after_translate" => ["touch hook-ran"] }, locales:) do |root|
