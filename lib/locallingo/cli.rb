@@ -177,7 +177,10 @@ module Locallingo
                        include_manual: options.fetch(:include_manual, false))
       rescue StandardError => e
         # The keys translated before it are written: they get their hooks too.
-        finish_translate(mgr, config, options) if Providers::RubyLLM.permanent_error?(e)
+        if Providers::RubyLLM.permanent_error?(e)
+          finish_translate(mgr, config, options)
+          report_failed(mgr.failed, mgr.rejections, "stopped")
+        end
         raise
       end
       finish_translate(mgr, config, options)
@@ -206,18 +209,22 @@ module Locallingo
     # Hooks have already run for the keys that were written; a failed key still
     # fails the run (outside --dry-run) so CI does not ship missing translations.
     def report_translated(failed, rejections, dry_run:)
-      count = failed.values.sum(&:size)
-      if count.zero?
-        puts "✅ Translation complete!"
-      else
-        puts "⚠️ Translation finished: #{count} #{count == 1 ? "key" : "keys"} failed " \
-             "(re-run with -v for details)"
-        failed.each do |locale, keys|
-          keys.each { |key| puts "  - #{locale}: #{key}#{glossary_note(rejections.dig(locale, key))}" }
-        end
-      end
+      count = report_failed(failed, rejections, "finished")
+      puts "✅ Translation complete!" if count.zero?
       puts "(dry run - no changes made)" if dry_run
       exit 1 if count.positive? && !dry_run
+    end
+
+    # Lists the failed keys, if any, and returns how many there were.
+    def report_failed(failed, rejections, outcome)
+      count = failed.values.sum(&:size)
+      return count if count.zero?
+
+      puts "⚠️ Translation #{outcome}: #{count} #{count == 1 ? "key" : "keys"} failed (re-run with -v for details)"
+      failed.each do |locale, keys|
+        keys.each { |key| puts "  - #{locale}: #{key}#{glossary_note(rejections.dig(locale, key))}" }
+      end
+      count
     end
 
     # Names every entry the run pruned or recorded: a pruned or missing entry

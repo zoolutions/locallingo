@@ -52,8 +52,9 @@ module Locallingo
     # `{ locale => { key => { "glossary" => [terms] } } }`, or
     # `{ "error" => class }` when the key's request failed. `state_changes`
     # holds what the last #translate! or #sync_state! pruned and recorded:
-    # `{ locale => StateReconciler::Result }`.
-    attr_reader :config, :dry_run, :verbose, :logger, :cli_name, :rejections, :state_changes
+    # `{ locale => StateReconciler::Result }`. `failed` holds what the last
+    # #translate! returned or, when it raised, had for the finished locales.
+    attr_reader :config, :dry_run, :verbose, :logger, :cli_name, :rejections, :state_changes, :failed
 
     def initialize(config: nil, root_path: nil, package: nil,
                    dry_run: false, verbose: false, logger: nil, cli_name: "lingo")
@@ -68,6 +69,7 @@ module Locallingo
       @logger = logger || build_logger
       @rejections = {}
       @state_changes = {}
+      @failed = {}
     end
 
     # Current translation status per target locale.
@@ -140,6 +142,7 @@ module Locallingo
       @glossary = Glossary.new(config.glossary)
       @rejections = {}
       @state_changes = {}
+      @failed = {}
 
       source = load_source_translations
       # Every locale's state is read before the first provider call, so a
@@ -149,7 +152,8 @@ module Locallingo
       end
       @provider.ensure_credentials! if plans.any? { |plan| plan.keys.any? }
 
-      plans.to_h { |plan| [plan.locale, translate_locale(source, plan)] }
+      plans.each { |plan| @failed[plan.locale] = translate_locale(source, plan) }
+      @failed
     end
 
     # Mark hand-edited target values as intentional (source_hash + target_hash +
@@ -332,12 +336,10 @@ module Locallingo
     def translate_locale(source, plan)
       log("Processing #{plan.locale}...")
       translator = batch_translator(plan.locale)
-      begin
-        translate_keys(source, plan, translator)
-      ensure
-        # Also when an error or an interrupt stops the run: these are paid for.
-        write_locale(source, plan, translator.translations)
-      end
+      translate_keys(source, plan, translator)
+    ensure
+      # Also when an error or an interrupt stops the run: these are paid for.
+      write_locale(source, plan, translator.translations) if translator
     end
 
     def write_locale(source, plan, successful)
