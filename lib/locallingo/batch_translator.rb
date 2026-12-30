@@ -18,7 +18,8 @@ module Locallingo
   # - A value the `accept` callable rejects is treated like an omitted key: it
   #   joins those rounds, and is reported with its reason if still rejected.
   #   So is a value that is not text (`{ "error" => "JSON::ParserError" }`), and,
-  #   without a reason, a blank one for a text that is not.
+  #   without a reason, a blank one.
+  # - A blank source text is its own translation and is never sent.
   class BatchTranslator
     include RequestRetry
 
@@ -59,7 +60,9 @@ module Locallingo
       @instructions = instructions
       reset
 
-      retry_missing(translate_keys(keys))
+      blank, due = keys.partition { |key| source[key].to_s.strip.empty? }
+      blank.each { |key| @translations[key] = source[key].to_s }
+      retry_missing(translate_keys(due)) if due.any?
       report_failed
       [@translations, failed, @rejections]
     end
@@ -120,7 +123,7 @@ module Locallingo
         return false
       end
 
-      !value.strip.empty? || @source[key].to_s.strip.empty?
+      !value.strip.empty?
     end
 
     def accepted?(key, value)

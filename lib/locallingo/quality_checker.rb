@@ -76,8 +76,9 @@ module Locallingo
       texts = stringify_keys(texts).compact
       strings = texts.select { |_key, text| text.is_a?(String) }
       suggestions = strings.flat_map { |key, text| check_text(key, text, locale) }
+      return suggestions.concat(suggest_improvements(texts, locale)) if use_ai
+
       (texts.keys - strings.keys).each { |key| warn "⚠️  Not checked: #{key} is not a String" }
-      suggestions.concat(suggest_improvements(texts, locale)) if use_ai
       suggestions
     end
 

@@ -24,7 +24,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A truncated or invalid model reply is an error. An object nested in it, or an
   empty `{}`, was taken for the whole reply. Several objects in one reply are
   merged (only the first was read), unless they disagree on a key. (#56)
-- An empty source text no longer fails `lingo translate` on every run. (#56)
+- A blank source text is written as it is, never sent: it could fail `lingo translate`
+  on every run. (#56)
 - A reply value that is not text (an object, a number) or is blank is no longer
   accepted as a translation: the key is requested again, then in `failed`. (#56)
 - `lingo translate` names an `after_translate` hook that failed and exits 1; it

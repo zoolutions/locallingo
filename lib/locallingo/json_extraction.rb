@@ -14,7 +14,7 @@ module Locallingo
   # surrounding prose — very likely here, since the translation prompts are all
   # about preserving `%{placeholder}`s the model may echo — extends the captured
   # span past the real object and JSON.parse raises. So we try, in order: the
-  # whole string, a fenced block, then a brace-balanced scan that respects
+  # whole string, then a brace-balanced scan (inside a fence or not) that respects
   # string literals and escapes, and merges the objects it finds. Objects that
   # give one key different values are an error.
   #
@@ -30,7 +30,7 @@ module Locallingo
 
       fenced = fenced_block(text)
       parsed = try_parse(text) ||
-               try_parse(fenced) ||
+               (try_parse(fenced) if fenced&.start_with?("[")) ||
                scanned_objects(text) ||
                raise_parse_error(text, fenced)
 
@@ -55,11 +55,14 @@ module Locallingo
     # holds the real fault (e.g. an unescaped quote inside a value); parsing the
     # raw text would only report the fence itself at line 1.
     def raise_parse_error(text, fenced)
-      JSON.parse(fenced || text)
-    rescue JSON::ParserError => e
-      raise e unless fenced
+      begin
+        JSON.parse(fenced || text)
+      rescue JSON::ParserError => e
+        raise e unless fenced
 
-      raise JSON::ParserError, "#{e.message} (inside the fenced block)"
+        raise JSON::ParserError, "#{e.message} (inside the fenced block)"
+      end
+      raise JSON::ParserError, "No single JSON object in the reply"
     end
 
     def fenced_block(text)

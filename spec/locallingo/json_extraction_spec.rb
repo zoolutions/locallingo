@@ -39,7 +39,9 @@ RSpec.describe Locallingo::JsonExtraction do
 
     it "raises when two objects give one key different values" do
       echoed = 'Here: {"a": "Hallo"}. The original was {"a": "Hello"}'
+      fenced = %(```json\n{"a": "1"}\n```\nor {"a": "2"})
       expect { described_class.extract_object(echoed) }.to raise_error(JSON::ParserError)
+      expect { described_class.extract_object(fenced) }.to raise_error(JSON::ParserError)
     end
 
     it "passes over an empty object and a lone brace before the real one" do
@@ -49,6 +51,8 @@ RSpec.describe Locallingo::JsonExtraction do
 
     it "raises for a top-level array" do
       expect { described_class.extract_object('["a","b"]') }
+        .to raise_error(JSON::ParserError, /top-level JSON object/)
+      expect { described_class.extract_object(%(Here:\n```json\n[{"a": "1"}]\n```)) }
         .to raise_error(JSON::ParserError, /top-level JSON object/)
     end
 

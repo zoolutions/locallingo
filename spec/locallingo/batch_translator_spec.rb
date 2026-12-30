@@ -220,12 +220,12 @@ RSpec.describe Locallingo::BatchTranslator do
     expect(rejections).to eq("a" => { "error" => "JSON::ParserError" }, "b" => { "error" => "JSON::ParserError" })
   end
 
-  it "keeps a blank value whose source is blank too" do
+  it "keeps a blank source as its own translation, without a request" do
     provider = build_provider(calls) { |payload| payload }
     blank = { "a" => " ", "b" => "" }
 
     expect(build_translator(provider).call(blank, %w[a b], instructions: "x")).to eq([blank, [], {}])
-    expect(calls.size).to eq(1)
+    expect(calls).to be_empty
   end
 
   it "re-batches keys the model omitted" do
