@@ -90,7 +90,6 @@ module Locallingo
     # Returns the keys that got no accepted translation.
     def translate_keys(keys)
       batches(keys).each do |batch|
-        batch.each { |key| @rejections.delete(key) }
         translate_batch(batch.to_h { |key| [key, @source[key]] })
         sleep(@pause) if @pause.positive?
       end
@@ -149,6 +148,7 @@ module Locallingo
         log("  Unparseable reply for #{payload.keys.first}: #{error.message}", level: :error)
         @requested.concat(payload.keys)
         @unparseable.concat(payload.keys)
+        clear_reasons(payload)
         return
       end
 
@@ -156,10 +156,15 @@ module Locallingo
       payload.each_slice((payload.size / 2.0).ceil) { |half| translate_batch(half.to_h) }
     end
 
+    # A new reply replaces the reason of the round before. Not earlier: a
+    # permanent error leaves the key failed for that reason.
+    def clear_reasons(payload) = payload.each_key { |key| @rejections.delete(key) }
+
     def request_batch(payload)
       retries = 0
       begin
         result = @provider.chat(model: @model, instructions: @instructions, payload:)
+        clear_reasons(payload)
         log("  Batch translated: #{result.keys.size}/#{payload.keys.size} keys")
         result
       rescue JSON::ParserError

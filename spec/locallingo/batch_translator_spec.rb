@@ -168,6 +168,33 @@ RSpec.describe Locallingo::BatchTranslator do
       expect(translator.rejections).to eq("a" => { "error" => "IOError" })
     end
 
+    it "keeps the reason of a key whose retry round it stops" do
+      provider = build_provider(calls) do |payload|
+        raise permanent_error, "refused" if calls.size == 2
+
+        payload.transform_values { "kaputt" }
+      end
+      translator = build_translator(provider, accept: ->(*) { { "glossary" => ["text"] } })
+
+      expect { translator.call({ "a" => "A" }, %w[a], instructions: "x") }.to raise_error(permanent_error)
+      expect(translator.failed).to eq(["a"])
+      expect(translator.rejections).to eq("a" => { "glossary" => ["text"] })
+    end
+
+    it "drops the reason of a key whose retry cannot be parsed" do
+      provider = build_provider(calls) do |payload|
+        raise JSON::ParserError, "unexpected token" if calls.size == 2
+
+        payload.transform_values { "kaputt" }
+      end
+
+      _translated, failed, rejections = build_translator(provider, accept: ->(*) { { "glossary" => ["text"] } })
+                                        .call({ "a" => "A" }, %w[a], instructions: "x")
+
+      expect(failed).to eq(["a"])
+      expect(rejections).to eq({})
+    end
+
     it "keeps the answered half of a split batch" do
       provider = build_provider(calls) do |payload|
         raise JSON::ParserError, "unexpected token" if payload.size == 2
